@@ -13,6 +13,9 @@ if errorlevel 1 (
   )
 )
 
+echo Controllo aggiornamenti da GitHub...
+"%GIT_EXE%" pull --rebase --autostash origin main
+
 echo Preparazione pubblicazione su GitHub...
 "%GIT_EXE%" add -A
 "%GIT_EXE%" diff --cached --quiet
@@ -21,7 +24,7 @@ if errorlevel 1 (
 )
 
 echo Invio aggiornamenti su GitHub (se si apre la finestra di login nel browser, conferma l'accesso)...
-"%GIT_EXE%" push -u origin main
+"%GIT_EXE%" push origin main
 echo.
 if errorlevel 1 (
   echo Si e verificato un problema durante il push. Controlla il messaggio qui sopra.
@@ -29,4 +32,3 @@ if errorlevel 1 (
   echo Pubblicazione completata! Attendi circa 1 minuto e ricarica il sito su smartphone.
 )
 pause
-
