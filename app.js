@@ -4,6 +4,9 @@
   const DATA_URL = './data/team-data.enc.json';
   const STORAGE_KEY = 'dinamica_swim_pw_v1';
   const COACH_STORAGE_KEY = 'dinamica_coach_auth_v1';
+  const COACH_PROFILE_STORAGE_KEY = 'dinamica_coach_profile_v1';
+  const COACHES_CACHE_STORAGE_KEY = 'dinamica_coaches_cache_v1';
+  const COACH_PIN_HASH_PREFIX = 'dinamica_coach_pin_v1:';
   const COMMENTS_STORAGE_KEY = 'dinamica_coach_comments_v1';
   const COACH_AUTHOR_KEY = 'dinamica_coach_author_v1';
   const ATTENDANCE_STORAGE_KEY = 'dinamica_attendance_local_v1';
@@ -11,6 +14,23 @@
   const ATTENDANCE_API_URL = '/api/local/attendance';
   const DEFAULT_COMMENTS_API_URL =
     'https://script.google.com/macros/s/AKfycbx0kT52raw_Y1jRcYSnlWW9wGjI_TC71QRAcnWcKy-NdXE_77IJOagUSjPZcLxC7ixPNg/exec';
+
+  const DEFAULT_COACHES = [
+    {
+      id: 'luca',
+      name: 'Luca',
+      displayName: 'Coach Luca',
+      role: 'admin',
+      pinHash: '72da9755c51e9c00d24e25d838b9a4bed42da1d5a1af14a0d1b21abf9c7d76a2'
+    },
+    {
+      id: 'riccardo',
+      name: 'Riccardo',
+      displayName: 'Coach Riccardo',
+      role: 'coach',
+      pinHash: '74e854d74642d9cb609d995551ddd7e27c2629cc6d2c997af471c06b9aba2747'
+    }
+  ];
 
   const STROKE_ORDER = ['stile libero', 'dorso', 'rana', 'farfalla', 'misti', 'mista'];
 
@@ -35,6 +55,9 @@
     selectedChartPool: 'ALL',
     selectedSubtab: 'history',
     isCoach: false,
+    coachProfile: null,
+    coaches: DEFAULT_COACHES.map((c) => ({ ...c })),
+    coachesCloudLoaded: false,
     authRole: 'swimmer',
     comments: [],
     editingCommentContext: null,
@@ -153,7 +176,16 @@
     attAthletesContainer: document.getElementById('att-athletes-container'),
     attHistoryModal: document.getElementById('att-history-modal'),
     attHistoryTitle: document.getElementById('att-history-title'),
-    attHistoryBody: document.getElementById('att-history-body')
+    attHistoryBody: document.getElementById('att-history-body'),
+    coachProfileModal: document.getElementById('coach-profile-modal'),
+    coachProfileSummary: document.getElementById('coach-profile-summary'),
+    coachOldPin: document.getElementById('coach-old-pin'),
+    coachNewPin: document.getElementById('coach-new-pin'),
+    coachConfirmPin: document.getElementById('coach-confirm-pin'),
+    coachPinChangeStatus: document.getElementById('coach-pin-change-status'),
+    saveNewPinBtn: document.getElementById('save-new-pin-btn'),
+    coachExportCommentsBtn: document.getElementById('coach-export-comments-btn'),
+    coachDeactivateBtn: document.getElementById('coach-deactivate-btn')
   };
 
   /* ==================== UTILITY FORMATTING ==================== */
@@ -413,22 +445,199 @@
     );
   }
 
-  function setCoachMode(enabled) {
-    state.isCoach = !!enabled;
+  function loadCachedCoaches() {
+    const map = new Map(DEFAULT_COACHES.map((c) => [c.id, { ...c }]));
     try {
-      if (state.isCoach) {
-        localStorage.setItem(COACH_STORAGE_KEY, 'true');
-      } else {
-        localStorage.removeItem(COACH_STORAGE_KEY);
+      const raw = localStorage.getItem(COACHES_CACHE_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) {
+        for (const c of parsed) {
+          if (!c || !c.id || !c.pinHash) continue;
+          const id = String(c.id).toLowerCase();
+          const base = map.get(id) || { id, name: c.name || id, displayName: c.displayName || `Coach ${c.name || id}`, role: c.role || 'coach' };
+          map.set(id, {
+            ...base,
+            name: c.name || base.name,
+            displayName: c.displayName || base.displayName,
+            role: c.role || base.role,
+            pinHash: String(c.pinHash).toLowerCase()
+          });
+        }
       }
     } catch (_) { }
+    state.coaches = Array.from(map.values());
+    return state.coaches;
+  }
+
+  function saveCachedCoaches() {
+    try {
+      localStorage.setItem(COACHES_CACHE_STORAGE_KEY, JSON.stringify(state.coaches));
+    } catch (_) { }
+  }
+
+  async function hashCoachPin(coachId, pin) {
+    const raw = `${COACH_PIN_HASH_PREFIX}${String(coachId).toLowerCase()}:${String(pin || '').trim()}`;
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw));
+    return Array.from(new Uint8Array(buf))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+
+  async function fetchRemoteCoaches(force = false) {
+    if (state.coachesCloudLoaded && !force) return true;
+    const apiUrl = getAttendanceCloudUrl();
+    if (!apiUrl) return false;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+
+    try {
+      const sep = apiUrl.includes('?') ? '&' : '?';
+      const resp = await fetch(`${apiUrl}${sep}type=coaches&ts=${Date.now()}`, {
+        method: 'GET',
+        cache: 'no-store'
+      });
+      if (!resp.ok) return false;
+      const payload = await resp.json();
+      if (payload && Array.isArray(payload.coaches)) {
+        const map = new Map(loadCachedCoaches().map((c) => [c.id, { ...c }]));
+        for (const c of payload.coaches) {
+          if (!c || !c.id || !c.pinHash) continue;
+          const id = String(c.id).toLowerCase();
+          const base = map.get(id) || {
+            id,
+            name: c.name || id,
+            displayName: c.displayName || `Coach ${c.name || id}`,
+            role: c.role || 'coach'
+          };
+          map.set(id, {
+            ...base,
+            name: c.name || base.name,
+            displayName: c.displayName || base.displayName,
+            role: c.role || base.role,
+            pinHash: String(c.pinHash).toLowerCase()
+          });
+        }
+        state.coaches = Array.from(map.values());
+        state.coachesCloudLoaded = true;
+        saveCachedCoaches();
+        return true;
+      }
+      return false;
+    } catch (err) {
+      console.warn('Impossibile caricare PIN coach dal cloud (uso cache/default):', err);
+      return false;
+    }
+  }
+
+  async function resolveCoachByPin(enteredPin) {
+    const pin = String(enteredPin || '').trim();
+    if (!pin) return null;
+
+    loadCachedCoaches();
+    await fetchRemoteCoaches(false);
+
+    for (const c of state.coaches) {
+      const h = await hashCoachPin(c.id, pin);
+      if (h === c.pinHash) {
+        return { id: c.id, name: c.name, displayName: c.displayName, role: c.role };
+      }
+    }
+
+    // Compatibilità retroattiva se era stato personalizzato coachPin in config.local.json
+    const legacyPin = String(state.activeDataset?.coachPin || '').trim();
+    if (legacyPin && pin === legacyPin) {
+      const luca = state.coaches.find((c) => c.id === 'luca') || DEFAULT_COACHES[0];
+      if (luca.pinHash === DEFAULT_COACHES[0].pinHash) {
+        return { id: luca.id, name: luca.name, displayName: luca.displayName, role: luca.role };
+      }
+    }
+
+    return null;
+  }
+
+  function loadSavedCoachProfile() {
+    try {
+      const raw = localStorage.getItem(COACH_PROFILE_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.id) return parsed;
+      }
+    } catch (_) { }
+    return null;
+  }
+
+  function isCoachAdmin() {
+    return Boolean(state.isCoach && state.coachProfile && state.coachProfile.role === 'admin');
+  }
+
+  function getCoachAssignedCategories(profile = state.coachProfile) {
+    if (!profile) return [];
+    const map = state.attendance?.settings?.coachByCategory || {};
+    const pName = String(profile.name || '').trim().toLowerCase();
+    const pDisp = String(profile.displayName || '').trim().toLowerCase();
+    const result = [];
+    for (const [cat, coachName] of Object.entries(map)) {
+      const cn = String(coachName || '').trim().toLowerCase();
+      if (!cn) continue;
+      if (cn === pName || cn === pDisp || cn === `coach ${pName}` || (pName && cn.includes(pName))) {
+        result.push(cat);
+      }
+    }
+    return result;
+  }
+
+  function setCoachMode(enabled, profile = null) {
+    state.isCoach = !!enabled;
+    if (state.isCoach) {
+      const resolved = profile || state.coachProfile || loadSavedCoachProfile() || {
+        id: 'luca',
+        name: 'Luca',
+        displayName: 'Coach Luca',
+        role: 'admin'
+      };
+      state.coachProfile = {
+        id: resolved.id,
+        name: resolved.name,
+        displayName: resolved.displayName || `Coach ${resolved.name}`,
+        role: resolved.role || (resolved.id === 'luca' ? 'admin' : 'coach')
+      };
+      try {
+        localStorage.setItem(COACH_STORAGE_KEY, 'true');
+        localStorage.setItem(COACH_PROFILE_STORAGE_KEY, JSON.stringify(state.coachProfile));
+        localStorage.setItem(COACH_AUTHOR_KEY, state.coachProfile.displayName);
+      } catch (_) { }
+
+      if (els.attCoachInput) {
+        els.attCoachInput.value = state.coachProfile.name;
+      }
+      if (getCoachAssignedCategories(state.coachProfile).length > 0) {
+        state.attendanceCategory = 'MINE';
+      }
+    } else {
+      state.coachProfile = null;
+      state.attendanceSettingsOpen = false;
+      if (els.attSettingsPanel) els.attSettingsPanel.classList.add('hidden');
+      try {
+        localStorage.removeItem(COACH_STORAGE_KEY);
+        localStorage.removeItem(COACH_PROFILE_STORAGE_KEY);
+      } catch (_) { }
+    }
 
     if (els.coachModeBtn) {
       els.coachModeBtn.classList.toggle('coach-active', state.isCoach);
-      els.coachModeBtn.textContent = state.isCoach ? '⏱️ Coach Attivo ✓' : '⏱️ Accesso Coach';
+      els.coachModeBtn.textContent = state.isCoach
+        ? `⏱️ ${state.coachProfile.displayName} ✓`
+        : '⏱️ Accesso Coach';
       els.coachModeBtn.title = state.isCoach
-        ? 'Modalità Allenatore attiva (clicca per esportare o disattivare)'
+        ? `${state.coachProfile.displayName} attivo (clicca per cambiare PIN, esportare o uscire)`
         : 'Passa alla modalità Allenatore';
+    }
+
+    if (els.attToggleSettingsBtn) {
+      els.attToggleSettingsBtn.classList.toggle('hidden', !isCoachAdmin());
+    }
+    if (!isCoachAdmin() && els.attSettingsPanel) {
+      state.attendanceSettingsOpen = false;
+      els.attSettingsPanel.classList.add('hidden');
     }
 
     updateAttendanceTabVisibility();
@@ -443,6 +652,122 @@
       } else if (state.currentView === 'attendance' && canShowAttendanceTab()) {
         renderAttendanceView();
       }
+    }
+  }
+
+  function openCoachProfileModal() {
+    if (!state.isCoach || !state.coachProfile || !els.coachProfileModal) return;
+    const p = state.coachProfile;
+    const roleLabel = p.role === 'admin' ? 'Capo Allenatore' : 'Allenatore';
+    const roleCls = p.role === 'admin' ? 'admin' : '';
+    const myCats = getCoachAssignedCategories(p);
+    const groupsTxt = myCats.length > 0
+      ? `Gruppi assegnati: <strong>${escapeHtml(myCats.join(', '))}</strong>`
+      : 'Nessun gruppo specifico assegnato';
+
+    els.coachProfileSummary.innerHTML = `
+      <div class="coach-profile-name">
+        <span>⏱️ ${escapeHtml(p.displayName)}</span>
+        <span class="coach-role-badge ${roleCls}">${escapeHtml(roleLabel)}</span>
+      </div>
+      <div class="coach-profile-groups">${groupsTxt}</div>
+    `;
+
+    els.coachOldPin.value = '';
+    els.coachNewPin.value = '';
+    els.coachConfirmPin.value = '';
+    els.coachPinChangeStatus.className = 'alert hidden';
+    els.coachProfileModal.classList.remove('hidden');
+  }
+
+  async function handleSaveNewCoachPin() {
+    if (!state.isCoach || !state.coachProfile) return;
+    const oldPin = String(els.coachOldPin.value || '').trim();
+    const newPin = String(els.coachNewPin.value || '').trim();
+    const confirmPin = String(els.coachConfirmPin.value || '').trim();
+
+    const showPinStatus = (kind, msg) => {
+      els.coachPinChangeStatus.className = `alert ${kind}`;
+      els.coachPinChangeStatus.textContent = msg;
+    };
+
+    if (!oldPin) {
+      showPinStatus('alert-error', 'Inserisci il tuo PIN attuale.');
+      return;
+    }
+    if (!/^\d{4,8}$/.test(newPin)) {
+      showPinStatus('alert-error', 'Il nuovo PIN deve essere composto da 4 a 8 cifre numeriche.');
+      return;
+    }
+    if (newPin !== confirmPin) {
+      showPinStatus('alert-error', 'La conferma del nuovo PIN non coincide.');
+      return;
+    }
+    if (newPin === oldPin) {
+      showPinStatus('alert-error', 'Il nuovo PIN deve essere diverso da quello attuale.');
+      return;
+    }
+
+    els.saveNewPinBtn.disabled = true;
+    els.saveNewPinBtn.textContent = 'Salvataggio...';
+
+    try {
+      await fetchRemoteCoaches(true);
+      const me = state.coaches.find((c) => c.id === state.coachProfile.id);
+      if (!me) {
+        showPinStatus('alert-error', 'Profilo allenatore non trovato.');
+        return;
+      }
+
+      const oldHash = await hashCoachPin(me.id, oldPin);
+      if (oldHash !== me.pinHash) {
+        showPinStatus('alert-error', 'Il PIN attuale non è corretto.');
+        return;
+      }
+
+      // Verifica che il nuovo PIN non coincida con quello di un altro allenatore
+      for (const other of state.coaches) {
+        if (other.id === me.id) continue;
+        const otherHashAttempt = await hashCoachPin(other.id, newPin);
+        if (otherHashAttempt === other.pinHash) {
+          showPinStatus('alert-error', 'Scegli un altro PIN (non disponibile).');
+          return;
+        }
+      }
+
+      const newHash = await hashCoachPin(me.id, newPin);
+      me.pinHash = newHash;
+      saveCachedCoaches();
+
+      const updatedAt = new Date().toISOString();
+      const synced = await postAttendancePayloadToCloud({
+        type: 'coaches',
+        action: 'save_pin',
+        coach: {
+          id: me.id,
+          name: me.name,
+          displayName: me.displayName,
+          role: me.role,
+          pinHash: newHash,
+          updatedAt
+        },
+        timestamp: updatedAt
+      });
+
+      els.coachOldPin.value = '';
+      els.coachNewPin.value = '';
+      els.coachConfirmPin.value = '';
+
+      if (synced) {
+        showPinStatus('alert-success', '✓ PIN modificato e salvato nel cloud! Vale subito su PC e smartphone.');
+      } else {
+        showPinStatus('alert-success', '✓ PIN aggiornato su questo dispositivo (controlla la connessione per il sync cloud).');
+      }
+    } catch (err) {
+      showPinStatus('alert-error', `Errore durante il salvataggio del PIN: ${err.message || err}`);
+    } finally {
+      els.saveNewPinBtn.disabled = false;
+      els.saveNewPinBtn.textContent = 'Salva nuovo PIN';
     }
   }
 
@@ -522,7 +847,7 @@
     state.editingCommentContext = context;
     const existing = context.existingComment;
 
-    const savedAuthor = localStorage.getItem(COACH_AUTHOR_KEY) || 'Coach Luca';
+    const savedAuthor = state.coachProfile?.displayName || localStorage.getItem(COACH_AUTHOR_KEY) || 'Coach Luca';
     els.commentAuthor.value = existing ? existing.author || savedAuthor : savedAuthor;
     els.commentTextarea.value = existing ? existing.text : '';
     els.commentModalStatus.className = 'alert hidden';
@@ -1113,13 +1438,20 @@
       }
     }
 
-    if (els.attCoachInput && !els.attCoachInput.value) {
-      els.attCoachInput.value = localStorage.getItem(COACH_AUTHOR_KEY) || 'Coach Luca';
+    if (els.attCoachInput) {
+      if (state.coachProfile?.name) {
+        els.attCoachInput.value = state.coachProfile.name;
+      } else if (!els.attCoachInput.value) {
+        els.attCoachInput.value = localStorage.getItem(COACH_AUTHOR_KEY) || 'Coach Luca';
+      }
     }
     updateAttendanceTabVisibility();
 
     // 2) Sincronizzazione cloud automatica dal Foglio Google (in tempo reale)
     await fetchRemoteAttendance(true);
+    if (state.isCoach && state.attendanceCategory === 'ALL' && getCoachAssignedCategories().length > 0) {
+      state.attendanceCategory = 'MINE';
+    }
     updateAttendanceTabVisibility();
   }
 
@@ -1329,8 +1661,13 @@
     const ds = state.activeDataset;
     if (!ds) return [];
     const q = state.attendanceSearch.trim().toLowerCase();
+    const myCats = state.attendanceCategory === 'MINE' ? getCoachAssignedCategories() : [];
     return (ds.athletes || []).filter((a) => {
-      if (state.attendanceCategory !== 'ALL' && a.category !== state.attendanceCategory) return false;
+      if (state.attendanceCategory === 'MINE') {
+        if (myCats.length > 0 && !myCats.includes(a.category)) return false;
+      } else if (state.attendanceCategory !== 'ALL' && a.category !== state.attendanceCategory) {
+        return false;
+      }
       if (state.attendanceGender !== 'ALL' && a.gender !== state.attendanceGender) return false;
       if (q) {
         const hay = `${a.name} ${a.birthYear || ''} ${a.category}`.toLowerCase();
@@ -1482,21 +1819,40 @@
       counts.set(a.category, (counts.get(a.category) || 0) + 1);
     }
 
-    const pills = [
+    const myCats = getCoachAssignedCategories();
+    const myCount = myCats.length > 0
+      ? athletes.filter((a) => myCats.includes(a.category)).length
+      : 0;
+
+    if (state.attendanceCategory === 'MINE' && myCats.length === 0) {
+      state.attendanceCategory = 'ALL';
+    }
+
+    const pills = [];
+    if (myCats.length > 0) {
+      pills.push(
+        `<button type="button" class="cat-pill cat-pill-mine ${state.attendanceCategory === 'MINE' ? 'active' : ''}" data-att-cat="MINE">⭐ I miei gruppi (${myCount})</button>`
+      );
+    }
+    pills.push(
       `<button type="button" class="cat-pill ${state.attendanceCategory === 'ALL' ? 'active' : ''}" data-att-cat="ALL">Tutti i gruppi (${athletes.length})</button>`,
       ...cats.map((c) => {
         const maxW = getWeeklyMaxForCategory(c);
         return `<button type="button" class="cat-pill ${state.attendanceCategory === c ? 'active' : ''}" data-att-cat="${escapeHtml(c)}">${escapeHtml(c)} · ${maxW}/sett (${counts.get(c) || 0})</button>`;
       })
-    ];
+    );
 
     els.attCategoryPills.innerHTML = pills.join('');
     els.attCategoryPills.querySelectorAll('[data-att-cat]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.attendanceCategory = btn.dataset.attCat;
-        const defaultCoach = getGroupCoachForCategory(state.attendanceCategory);
-        if (defaultCoach && els.attCoachInput) {
-          els.attCoachInput.value = defaultCoach;
+        if (state.attendanceCategory === 'MINE' && state.coachProfile?.name && els.attCoachInput) {
+          els.attCoachInput.value = state.coachProfile.name;
+        } else if (state.attendanceCategory !== 'ALL' && state.attendanceCategory !== 'MINE') {
+          const defaultCoach = getGroupCoachForCategory(state.attendanceCategory);
+          if (defaultCoach && els.attCoachInput && !state.coachProfile?.name) {
+            els.attCoachInput.value = defaultCoach;
+          }
         }
         renderAttendanceView();
       });
@@ -1506,6 +1862,15 @@
   function renderAttendanceView() {
     if (!canShowAttendanceTab() || !state.activeDataset) return;
 
+    const adminAllowed = isCoachAdmin();
+    if (els.attToggleSettingsBtn) {
+      els.attToggleSettingsBtn.classList.toggle('hidden', !adminAllowed);
+    }
+    if (!adminAllowed && els.attSettingsPanel) {
+      state.attendanceSettingsOpen = false;
+      els.attSettingsPanel.classList.add('hidden');
+    }
+
     const isoDate = state.attendanceDate || todayIsoDate();
     if (els.attDateInput) els.attDateInput.value = isoDate;
     if (els.attDateLabel) els.attDateLabel.textContent = formatWeekdayDateIt(isoDate);
@@ -1513,7 +1878,7 @@
     if (els.attGenderFilter) els.attGenderFilter.value = state.attendanceGender;
 
     renderAttendanceCategoryPills();
-    if (state.attendanceSettingsOpen) {
+    if (state.attendanceSettingsOpen && adminAllowed) {
       renderAttendanceSettingsGrid();
     }
 
@@ -1529,9 +1894,11 @@
       ? Math.round(pctValues.reduce((sum, v) => sum + v, 0) / pctValues.length)
       : null;
 
-    const activeGroupLabel = state.attendanceCategory === 'ALL'
-      ? 'Tutte le categorie'
-      : `${state.attendanceCategory} · max ${getWeeklyMaxForCategory(state.attendanceCategory)}/sett`;
+    const activeGroupLabel = state.attendanceCategory === 'MINE'
+      ? `I miei gruppi (${state.coachProfile?.name || 'Coach'})`
+      : state.attendanceCategory === 'ALL'
+        ? 'Tutte le categorie'
+        : `${state.attendanceCategory} · max ${getWeeklyMaxForCategory(state.attendanceCategory)}/sett`;
 
     els.attSummaryStrip.innerHTML = `
       <div class="att-stat-card">
@@ -2941,21 +3308,23 @@
     const localComments = loadLocalComments();
     state.comments = mergeComments(decrypted.comments || [], localComments);
 
-    // Gestione ruolo coach
-    const expectedCoachPin = String(decrypted.coachPin || '2026').trim();
+    // Gestione ruolo coach (multi-coach con PIN personale)
+    loadCachedCoaches();
     if (state.authRole === 'coach') {
       const enteredPin = String(coachPinAttempt || els.coachPinInput.value || '').trim();
-      if (enteredPin && enteredPin === expectedCoachPin) {
-        setCoachMode(true);
+      const matchedCoach = await resolveCoachByPin(enteredPin);
+      if (matchedCoach) {
+        setCoachMode(true, matchedCoach);
       } else {
-        throw new Error('Password di squadra corretta, ma PIN Allenatore errato (default: 2026).');
+        throw new Error('Password di squadra corretta, ma PIN Allenatore errato.');
       }
     } else {
       if (isSavedCoachAuth()) {
-        setCoachMode(true);
+        setCoachMode(true, loadSavedCoachProfile());
       } else {
         setCoachMode(false);
       }
+      fetchRemoteCoaches(false);
     }
 
     savePassword(password);
@@ -3019,14 +3388,7 @@
 
     els.coachModeBtn.addEventListener('click', () => {
       if (state.isCoach) {
-        const choice = confirm(
-          'Modalità Allenatore attiva.\n\n- Premi OK per ESPORTARE i commenti tecnici in CSV.\n- Premi ANNULLA se desideri disattivare la modalità Coach.'
-        );
-        if (choice) {
-          exportCommentsCsv();
-        } else {
-          setCoachMode(false);
-        }
+        openCoachProfileModal();
       } else {
         els.coachPinError.classList.add('hidden');
         els.modalCoachPin.value = '';
@@ -3035,19 +3397,49 @@
       }
     });
 
-    els.confirmCoachPinBtn.addEventListener('click', () => {
+    els.confirmCoachPinBtn.addEventListener('click', async () => {
       const entered = (els.modalCoachPin.value || '').trim();
-      const expected = String(state.activeDataset?.coachPin || '2026').trim();
-      if (entered === expected) {
-        els.coachPinModal.classList.add('hidden');
-        setCoachMode(true);
-        fetchRemoteComments();
-        fetchRemoteAttendance(true);
-      } else {
-        els.coachPinError.textContent = 'PIN non corretto. Riprova.';
-        els.coachPinError.classList.remove('hidden');
+      els.confirmCoachPinBtn.disabled = true;
+      els.confirmCoachPinBtn.textContent = 'Verifica...';
+      try {
+        const matchedCoach = await resolveCoachByPin(entered);
+        if (matchedCoach) {
+          els.coachPinModal.classList.add('hidden');
+          setCoachMode(true, matchedCoach);
+          fetchRemoteComments();
+          fetchRemoteAttendance(true);
+        } else {
+          els.coachPinError.textContent = 'PIN non corretto. Riprova.';
+          els.coachPinError.classList.remove('hidden');
+        }
+      } finally {
+        els.confirmCoachPinBtn.disabled = false;
+        els.confirmCoachPinBtn.textContent = 'Attiva Modalità Coach';
       }
     });
+
+    if (els.saveNewPinBtn) {
+      els.saveNewPinBtn.addEventListener('click', handleSaveNewCoachPin);
+    }
+    if (els.coachConfirmPin) {
+      els.coachConfirmPin.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          handleSaveNewCoachPin();
+        }
+      });
+    }
+    if (els.coachExportCommentsBtn) {
+      els.coachExportCommentsBtn.addEventListener('click', () => {
+        exportCommentsCsv();
+      });
+    }
+    if (els.coachDeactivateBtn) {
+      els.coachDeactivateBtn.addEventListener('click', () => {
+        els.coachProfileModal?.classList.add('hidden');
+        setCoachMode(false);
+      });
+    }
 
     els.modalCoachPin.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
@@ -3235,6 +3627,7 @@
     }
     if (els.attToggleSettingsBtn) {
       els.attToggleSettingsBtn.addEventListener('click', () => {
+        if (!isCoachAdmin()) return;
         state.attendanceSettingsOpen = !state.attendanceSettingsOpen;
         els.attSettingsPanel.classList.toggle('hidden', !state.attendanceSettingsOpen);
         if (state.attendanceSettingsOpen) {
@@ -3244,6 +3637,7 @@
     }
     if (els.attResetSettingsBtn) {
       els.attResetSettingsBtn.addEventListener('click', () => {
+        if (!isCoachAdmin()) return;
         if (!confirm('Ripristinare i valori predefiniti (Esordienti C/Reclutamento 2/sett, altre categorie 4/sett)?')) return;
         const defaults = createDefaultAttendanceData().settings;
         if (!state.attendance) state.attendance = createDefaultAttendanceData();

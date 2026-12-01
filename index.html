@@ -9,7 +9,7 @@
   <link rel="icon" type="image/png" href="Logo%20tondo.png">
   <link rel="apple-touch-icon" href="Logo%20tondo.png">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=20261201b">
+  <link rel="stylesheet" href="styles.css?v=20261201c">
 </head>
 
 <body>
@@ -386,11 +386,10 @@
           aria-label="Chiudi">&times;</button>
       </div>
       <div class="modal-body">
-        <p class="modal-desc">Inserisci il PIN per abilitare l'inserimento e la modifica dei commenti tecnici sulle
-          prestazioni degli atleti.</p>
+        <p class="modal-desc">Inserisci il tuo <strong>PIN personale</strong> per accedere come allenatore (commenti tecnici e presenze).</p>
         <div class="field-group">
-          <label for="modal-coach-pin">PIN Allenatore</label>
-          <input id="modal-coach-pin" type="password" inputmode="numeric" maxlength="8" placeholder="PIN Coach">
+          <label for="modal-coach-pin">PIN Personale Allenatore</label>
+          <input id="modal-coach-pin" type="password" inputmode="numeric" maxlength="8" placeholder="Inserisci PIN Coach">
         </div>
         <div id="coach-pin-error" class="alert alert-error hidden"></div>
       </div>
@@ -459,7 +458,51 @@
     </div>
   </div>
 
-  <script src="app.js?v=20261201b"></script>
+  <!-- MODALE PROFILO COACH & CAMBIA PIN -->
+  <div id="coach-profile-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true"
+    aria-labelledby="coach-profile-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="coach-profile-title">⏱️ Profilo Allenatore</h3>
+        <button type="button" class="icon-btn close-modal-btn" data-close="coach-profile-modal"
+          aria-label="Chiudi">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div id="coach-profile-summary" class="coach-profile-summary"></div>
+
+        <div class="coach-pin-change-box">
+          <div class="coach-pin-change-title">🔐 Modifica il tuo PIN personale</div>
+          <div class="field-group">
+            <label for="coach-old-pin">PIN attuale</label>
+            <input id="coach-old-pin" type="password" inputmode="numeric" maxlength="8" placeholder="PIN attuale">
+          </div>
+          <div class="coach-pin-change-grid">
+            <div class="field-group">
+              <label for="coach-new-pin">Nuovo PIN (4–8 cifre)</label>
+              <input id="coach-new-pin" type="password" inputmode="numeric" maxlength="8" placeholder="Nuovo PIN">
+            </div>
+            <div class="field-group">
+              <label for="coach-confirm-pin">Conferma nuovo PIN</label>
+              <input id="coach-confirm-pin" type="password" inputmode="numeric" maxlength="8" placeholder="Ripeti PIN">
+            </div>
+          </div>
+          <div id="coach-pin-change-status" class="alert hidden" style="margin-top: 8px;"></div>
+          <button type="button" id="save-new-pin-btn" class="btn btn-primary btn-sm" style="margin-top: 10px;">
+            Salva nuovo PIN
+          </button>
+        </div>
+      </div>
+      <div class="modal-footer coach-profile-footer">
+        <button type="button" id="coach-export-comments-btn" class="btn btn-outline btn-sm">⬇ Esporta commenti CSV</button>
+        <div class="coach-profile-footer-right">
+          <button type="button" id="coach-deactivate-btn" class="btn btn-danger btn-sm">Disattiva Coach</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-close="coach-profile-modal">Chiudi</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js?v=20261201c"></script>
 </body>
 
 </html>

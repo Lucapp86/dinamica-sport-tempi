@@ -82,6 +82,74 @@ function setupAttendanceSheets() {
   return { attSheet: attSheet, cfgSheet: cfgSheet };
 }
 
+function setupCoachesSheet() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName('CoachPin');
+  if (!sheet) {
+    sheet = ss.insertSheet('CoachPin');
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow([
+      'CoachId',
+      'Nome',
+      'NomeEsteso',
+      'Ruolo',
+      'PinHash',
+      'DataAggiornamento'
+    ]);
+    sheet.getRange(1, 1, 1, 6).setFontWeight('bold').setBackground('#fef3c7');
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function buildCoachesPayload_() {
+  var sheet = setupCoachesSheet();
+  var rows = sheet.getDataRange().getValues();
+  var coaches = [];
+  for (var i = 1; i < rows.length; i++) {
+    var r = rows[i];
+    var id = String(r[0] || '').trim().toLowerCase();
+    var pinHash = String(r[4] || '').trim().toLowerCase();
+    if (!id || !pinHash) continue;
+    coaches.push({
+      id: id,
+      name: String(r[1] || '').trim(),
+      displayName: String(r[2] || '').trim(),
+      role: String(r[3] || 'coach').trim().toLowerCase(),
+      pinHash: pinHash,
+      updatedAt: String(r[5] || '').trim()
+    });
+  }
+  return { coaches: coaches };
+}
+
+function saveCoachPin_(sheet, coach) {
+  if (!coach || !coach.id || !coach.pinHash) return false;
+  var id = String(coach.id).trim().toLowerCase();
+  var name = String(coach.name || id).trim();
+  var displayName = String(coach.displayName || ('Coach ' + name)).trim();
+  var role = String(coach.role || 'coach').trim().toLowerCase();
+  var pinHash = String(coach.pinHash).trim().toLowerCase();
+  var updatedAt = String(coach.updatedAt || new Date().toISOString());
+
+  var rows = sheet.getDataRange().getValues();
+  var foundRow = -1;
+  for (var i = 1; i < rows.length; i++) {
+    if (String(rows[i][0] || '').trim().toLowerCase() === id) {
+      foundRow = i + 1;
+      break;
+    }
+  }
+  var vals = [id, name, displayName, role, pinHash, updatedAt];
+  if (foundRow > 0) {
+    sheet.getRange(foundRow, 1, 1, 6).setValues([vals]);
+  } else {
+    sheet.appendRow(vals);
+  }
+  return true;
+}
+
 function formatSheetIsoDate_(val) {
   if (val instanceof Date) {
     return Utilities.formatDate(val, Session.getScriptTimeZone(), 'yyyy-MM-dd');
@@ -272,6 +340,10 @@ function doGet(e) {
       return jsonOut_(buildAttendancePayload_());
     }
 
+    if (reqType === 'coaches') {
+      return jsonOut_(buildCoachesPayload_());
+    }
+
     var sheet = setupSheet();
     var rows = sheet.getDataRange().getValues();
 
@@ -328,6 +400,21 @@ function doPost(e) {
       payload = JSON.parse(e.postData.contents);
     } else if (e && e.parameter) {
       payload = e.parameter;
+    }
+
+    if (String(payload.type || '').toLowerCase() === 'coaches') {
+      var coachSheet = setupCoachesSheet();
+      var coachAction = String(payload.action || 'save_pin').toLowerCase();
+      if (coachAction === 'save_pin') {
+        var ok = saveCoachPin_(coachSheet, payload.coach || payload);
+        return jsonOut_({
+          success: ok,
+          type: 'coaches',
+          action: coachAction,
+          updatedAt: new Date().toISOString()
+        });
+      }
+      return jsonOut_({ success: false, message: 'Azione non valida' });
     }
 
     if (String(payload.type || '').toLowerCase() === 'attendance') {

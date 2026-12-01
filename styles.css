@@ -1876,6 +1876,119 @@ textarea:focus {
   font-size: 13px;
 }
 
+/* Modale Profilo Coach & Cambio PIN */
+.coach-profile-summary {
+  background: #f0fdf4;
+  border: 1px solid #86efac;
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+
+.coach-profile-name {
+  font-size: 15.5px;
+  font-weight: 800;
+  color: #14532d;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.coach-role-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #86efac;
+}
+
+.coach-role-badge.admin {
+  background: #e0f2fe;
+  color: #0369a1;
+  border-color: #7dd3fc;
+}
+
+.coach-profile-groups {
+  font-size: 12.5px;
+  color: #334155;
+  margin-top: 6px;
+}
+
+.coach-pin-change-box {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.coach-pin-change-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 10px;
+}
+
+.coach-pin-change-box .field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.coach-pin-change-box label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.coach-pin-change-box input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 14px;
+  font-family: inherit;
+  background: var(--surface);
+}
+
+.coach-pin-change-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.coach-profile-footer {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.coach-profile-footer-right {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.alert-success {
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #86efac;
+}
+
+.cat-pill-mine {
+  border-color: #38bdf8;
+  background: #f0f9ff;
+  color: #0369a1;
+}
+
+.cat-pill-mine.active {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+}
+
 @media (max-width: 840px) {
   .grid-two-col {
     grid-template-columns: 1fr;
