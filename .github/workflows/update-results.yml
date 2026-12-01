@@ -2,8 +2,8 @@ name: Aggiorna Risultati Nuoto
 
 on:
   schedule:
-    # Ogni domenica alle 21:30 UTC e lunedi alle 08:30 UTC
-    - cron: "30 21 * * 0"
+    # Ogni giorno alle 22:30 UTC (backup automatico giornaliero risultati + presenze) e lunedi mattina alle 08:30 UTC
+    - cron: "30 22 * * *"
     - cron: "30 8 * * 1"
   workflow_dispatch:
 

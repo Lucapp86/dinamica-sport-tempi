@@ -1358,11 +1358,535 @@ textarea:focus {
   border-color: #0284c7;
 }
 
+/* ==================== PRESENZE ALLENAMENTI (COACH & ATLETA) ==================== */
+.nav-tab-coach {
+  border-color: #7dd3fc;
+  color: #0369a1;
+  background: #f0f9ff;
+}
+
+.nav-tab-coach.active {
+  background: #059669;
+  border-color: #059669;
+  color: #ffffff;
+}
+
+.att-toolbar-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.att-toolbar-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.att-date-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.att-toolbar-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.att-date-input {
+  padding: 7px 11px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--surface);
+  font-family: inherit;
+}
+
+.att-date-input:focus {
+  outline: 2px solid rgba(2, 132, 199, 0.25);
+  border-color: var(--primary);
+}
+
+.att-date-label {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--primary-dark);
+  text-transform: capitalize;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+}
+
+.att-save-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+}
+
+.att-save-pill.saving {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #fcd34d;
+}
+
+.att-save-pill.saved {
+  background: #dcfce7;
+  color: #166534;
+  border-color: #86efac;
+}
+
+.att-save-pill.error {
+  background: #fee2e2;
+  color: #991b1b;
+  border-color: #fca5a5;
+}
+
+.att-toolbar-meta {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 0.8fr 1.2fr;
+  gap: 10px;
+}
+
+.att-toolbar-meta .field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.att-toolbar-meta label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.att-actions-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.att-actions-left,
+.att-actions-right {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.att-settings-panel {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+}
+
+.att-settings-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.att-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  gap: 10px;
+}
+
+.att-setting-row {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.att-setting-cat {
+  font-weight: 700;
+  font-size: 13.5px;
+  color: var(--text);
+}
+
+.att-setting-inputs {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 8px;
+  align-items: center;
+}
+
+.att-setting-inputs label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  display: block;
+  margin-bottom: 2px;
+}
+
+.att-setting-inputs input {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 13px;
+  font-family: inherit;
+}
+
+.att-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(140px, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.att-stat-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  box-shadow: var(--shadow);
+}
+
+.att-stat-val {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--text);
+  line-height: 1.2;
+}
+
+.att-stat-lbl {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 3px;
+}
+
+.att-cat-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.att-max-pill {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #0369a1;
+  background: #e0f2fe;
+  border: 1px solid #bae6fd;
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
+.att-coach-pill {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #475569;
+  background: #f1f5f9;
+  border: 1px solid var(--border);
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
+.att-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 10px;
+}
+
+.att-card {
+  position: relative;
+  background: var(--surface);
+  border: 2px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  user-select: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  transition: border-color 0.14s ease, background-color 0.14s ease, transform 0.1s ease, box-shadow 0.14s ease;
+}
+
+.att-card:hover {
+  border-color: #7dd3fc;
+  transform: translateY(-1px);
+}
+
+.att-card.att-present {
+  background: #f0fdf4;
+  border-color: #16a34a;
+  box-shadow: 0 3px 12px rgba(22, 163, 74, 0.14);
+}
+
+.att-card-left {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  flex: 1;
+}
+
+.att-check-circle {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid #cbd5e1;
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 800;
+  color: transparent;
+  flex-shrink: 0;
+  transition: all 0.14s ease;
+}
+
+.att-card.att-present .att-check-circle {
+  background: #16a34a;
+  border-color: #16a34a;
+  color: #ffffff;
+}
+
+.att-card-info {
+  min-width: 0;
+}
+
+.att-card-name {
+  font-weight: 700;
+  font-size: 14.5px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.att-card-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.att-card-present-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: #15803d;
+  margin-top: 3px;
+}
+
+.att-card-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.att-pct-badge {
+  font-size: 13.5px;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px;
+  line-height: 1.25;
+}
+
+.att-pct-high {
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #86efac;
+}
+
+.att-pct-mid {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fcd34d;
+}
+
+.att-pct-low {
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fca5a5;
+}
+
+.att-pct-empty {
+  background: #f1f5f9;
+  color: #64748b;
+  border: 1px solid var(--border);
+}
+
+.att-card-ratio-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.att-card-ratio {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.att-history-btn {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 11.5px;
+  cursor: pointer;
+  color: var(--text-muted);
+  line-height: 1.2;
+}
+
+.att-history-btn:hover {
+  border-color: var(--primary);
+  color: var(--primary-dark);
+  background: var(--primary-soft);
+}
+
+/* Badge % presenze anche nella card Atleti & Categorie (quando presente) */
+.athlete-att-inline {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  vertical-align: middle;
+}
+
+/* KPI 4 colonne + barra presenze nella scheda dettaglio atleta */
+.kpi-strip.kpi-strip-4 {
+  grid-template-columns: repeat(4, minmax(85px, 1fr));
+}
+
+.kpi-box-attendance {
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.kpi-sub {
+  font-size: 11px;
+  color: #e2e8f0;
+  margin-top: 2px;
+  opacity: 0.9;
+}
+
+.hero-attendance-bar-wrap {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.hero-attendance-bar-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #e2e8f0;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+
+.hero-attendance-track {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+
+.hero-attendance-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #4ade80;
+  transition: width 0.25s ease;
+}
+
+.hero-attendance-fill.mid {
+  background: #fbbf24;
+}
+
+.hero-attendance-fill.low {
+  background: #f87171;
+}
+
+/* Modale storico presenze */
+.att-history-summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.att-history-stat {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  text-align: center;
+}
+
+.att-history-stat strong {
+  display: block;
+  font-size: 18px;
+  color: var(--text);
+}
+
+.att-history-stat span {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.att-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.att-history-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 13px;
+}
+
 @media (max-width: 840px) {
   .grid-two-col {
     grid-template-columns: 1fr;
   }
   .ranking-filters {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .att-toolbar-meta {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .att-summary-strip {
     grid-template-columns: repeat(2, 1fr);
   }
 }
@@ -1380,6 +1904,12 @@ textarea:focus {
   .chart-controls .select-compact {
     flex: 1;
     min-width: 0;
+  }
+  .kpi-strip.kpi-strip-4 {
+    grid-template-columns: repeat(2, minmax(85px, 1fr));
+  }
+  .att-toolbar-meta {
+    grid-template-columns: 1fr;
   }
 }
 

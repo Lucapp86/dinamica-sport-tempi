@@ -9,7 +9,7 @@
   <link rel="icon" type="image/png" href="Logo%20tondo.png">
   <link rel="apple-touch-icon" href="Logo%20tondo.png">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=20261118a">
+  <link rel="stylesheet" href="styles.css?v=20261201b">
 </head>
 
 <body>
@@ -113,6 +113,9 @@
         </button>
         <button type="button" class="nav-tab" data-view="club-rankings">
           Classifiche Società
+        </button>
+        <button type="button" id="nav-tab-attendance" class="nav-tab nav-tab-coach hidden" data-view="attendance">
+          📋 Presenze
         </button>
       </nav>
 
@@ -296,6 +299,80 @@
           <div id="club-ranking-table-wrap" class="table-wrap"></div>
         </div>
       </section>
+
+      <!-- VISTA 5: PRESENZE ALLENAMENTI (RISERVATA AI COACH) -->
+      <section id="view-attendance" class="view-panel hidden">
+        <div class="filters-card att-toolbar-card">
+          <div class="att-toolbar-top">
+            <div class="att-date-nav">
+              <button type="button" id="att-prev-day" class="btn btn-outline btn-sm" title="Giorno precedente" aria-label="Giorno precedente">&larr;</button>
+              <input type="date" id="att-date-input" class="att-date-input" aria-label="Data allenamento">
+              <button type="button" id="att-next-day" class="btn btn-outline btn-sm" title="Giorno successivo" aria-label="Giorno successivo">&rarr;</button>
+              <button type="button" id="att-today-btn" class="btn btn-ghost btn-sm">Oggi</button>
+              <span id="att-date-label" class="att-date-label"></span>
+            </div>
+            <div class="att-toolbar-right">
+              <span id="att-save-status" class="att-save-pill">● Sincronizzazione...</span>
+              <button type="button" id="att-refresh-btn" class="btn btn-outline btn-sm" title="Aggiorna presenze dal cloud">↻ Aggiorna</button>
+            </div>
+          </div>
+
+          <div class="att-toolbar-meta">
+            <div class="field-group att-coach-group">
+              <label for="att-coach-input">Allenatore in vasca</label>
+              <input type="text" id="att-coach-input" class="select-compact" placeholder="Es. Coach Luca" maxlength="40">
+            </div>
+            <div class="field-group">
+              <label for="att-period-select">Periodo percentuale</label>
+              <select id="att-period-select" class="select-compact">
+                <option value="season">Tutta la stagione</option>
+                <option value="30d">Ultimi 30 giorni</option>
+                <option value="month">Mese corrente</option>
+                <option value="week">Settimana selezionata</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="att-gender-filter">Sesso</label>
+              <select id="att-gender-filter" class="select-compact">
+                <option value="ALL">Tutti (F/M)</option>
+                <option value="F">Femmine</option>
+                <option value="M">Maschi</option>
+              </select>
+            </div>
+            <div class="field-group att-search-group">
+              <label for="att-search">Cerca atleta</label>
+              <input type="search" id="att-search" class="input-search" placeholder="Nome o anno...">
+            </div>
+          </div>
+
+          <div id="att-category-pills" class="category-pills" role="tablist" aria-label="Filtra gruppo presenze"></div>
+
+          <div class="att-actions-row">
+            <div class="att-actions-left">
+              <button type="button" id="att-mark-all-btn" class="btn btn-outline btn-sm">✓ Segna tutti visibili</button>
+              <button type="button" id="att-clear-day-btn" class="btn btn-ghost btn-sm">✕ Svuota giorno (visibili)</button>
+            </div>
+            <div class="att-actions-right">
+              <button type="button" id="att-toggle-settings-btn" class="btn btn-outline btn-sm">⚙️ Max/settimana &amp; Coach</button>
+              <button type="button" id="att-export-csv-btn" class="btn btn-primary btn-sm">⬇ Esporta CSV</button>
+            </div>
+          </div>
+
+          <div id="att-settings-panel" class="att-settings-panel hidden">
+            <div class="att-settings-header">
+              <div>
+                <strong>Impostazioni Gruppi &amp; Allenamenti settimanali</strong>
+                <div class="muted-small">La percentuale tiene conto del numero massimo di allenamenti a settimana per ogni categoria.</div>
+              </div>
+              <button type="button" id="att-reset-settings-btn" class="btn btn-ghost btn-xs">Ripristina default</button>
+            </div>
+            <div id="att-settings-grid" class="att-settings-grid"></div>
+          </div>
+        </div>
+
+        <div id="att-summary-strip" class="att-summary-strip"></div>
+        <div id="att-athletes-container" class="athletes-groups"></div>
+      </section>
     </main>
   </div>
 
@@ -366,7 +443,23 @@
     </div>
   </div>
 
-  <script src="app.js?v=20261118c"></script>
+  <!-- MODALE STORICO PRESENZE ATLETA -->
+  <div id="att-history-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true"
+    aria-labelledby="att-history-title">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-header">
+        <h3 id="att-history-title">📅 Storico Presenze</h3>
+        <button type="button" class="icon-btn close-modal-btn" data-close="att-history-modal"
+          aria-label="Chiudi">&times;</button>
+      </div>
+      <div class="modal-body" id="att-history-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" data-close="att-history-modal">Chiudi</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js?v=20261201b"></script>
 </body>
 
 </html>

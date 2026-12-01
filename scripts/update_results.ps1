@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Aggiorna i dati della squadra Dinamica Sport da nuotopiemonte-uisp.it e da eventuali CSV manuali,
     calcola categorie/tempi/PB e genera il file cifrato data/team-data.enc.json per la Web App.
@@ -833,7 +833,8 @@ function Build-Dataset(
     [object[]]$StartlistRelays = @(),
     [object[]]$RosterAthletes = @(),
     [object[]]$ClubRankings = @(),
-    [object[]]$Comments = @()
+    [object[]]$Comments = @(),
+    [object]$Attendance = $null
 ) {
     $allResults = New-Object System.Collections.Generic.List[object]
     $seenResultKeys = New-Object System.Collections.Generic.HashSet[string]
@@ -1081,8 +1082,9 @@ function Build-Dataset(
 
     $coachPin = if ($null -ne $Config.PSObject.Properties["coachPin"] -and $Config.coachPin) { [string]$Config.coachPin } else { "2026" }
     $commentsApiUrl = if ($null -ne $Config.PSObject.Properties["commentsApiUrl"] -and $Config.commentsApiUrl) { [string]$Config.commentsApiUrl } else { "" }
+    $attendanceApiUrl = if ($null -ne $Config.PSObject.Properties["attendanceApiUrl"] -and $Config.attendanceApiUrl) { [string]$Config.attendanceApiUrl } else { $commentsApiUrl }
 
-    return [ordered]@{
+    $outObj = [ordered]@{
         clubName = $Config.clubName
         sourceBaseUrl = $Config.sourceBaseUrl
         generatedAt = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
@@ -1096,7 +1098,12 @@ function Build-Dataset(
         comments = [object[]]$normalizedComments.ToArray()
         coachPin = $coachPin
         commentsApiUrl = $commentsApiUrl
+        attendanceApiUrl = $attendanceApiUrl
     }
+    if ($null -ne $Attendance) {
+        $outObj["attendance"] = $Attendance
+    }
+    return $outObj
 }
 
 function Encrypt-DatasetJson([string]$PlaintextJson, [string]$Passphrase, [int]$Iterations = 150000) {
@@ -1230,6 +1237,7 @@ function Get-DatasetFingerprint([object]$Dataset) {
     $relayEntries = if ($null -ne $Dataset.PSObject.Properties["relayEntries"]) { $Dataset.relayEntries } else { @() }
     $clubRankings = if ($null -ne $Dataset.PSObject.Properties["clubRankings"]) { $Dataset.clubRankings } else { @() }
     $comments = if ($null -ne $Dataset.PSObject.Properties["comments"]) { $Dataset.comments } else { @() }
+    $attendance = if ($null -ne $Dataset.PSObject.Properties["attendance"]) { $Dataset.attendance } else { $null }
     $core = [ordered]@{
         clubName = $Dataset.clubName
         athletes = $Dataset.athletes
@@ -1239,6 +1247,7 @@ function Get-DatasetFingerprint([object]$Dataset) {
         relayEntries = $relayEntries
         clubRankings = $clubRankings
         comments = $comments
+        attendance = $attendance
     }
     return ($core | ConvertTo-Json -Depth 10 -Compress)
 }
@@ -1440,6 +1449,42 @@ if ($MyInvocation.InvocationName -ne '.') {
         }
     }
 
+    # 3c-bis) Presenze allenamenti dal cloud (Google Sheets) o da file locale PC / snapshot precedente
+    $attendanceObj = $null
+    if ($existingPlainDataset -and $null -ne $existingPlainDataset.PSObject.Properties["attendance"]) {
+        $attendanceObj = $existingPlainDataset.attendance
+    }
+    $localAttPath = Join-Path $dataDir "presenze.local.json"
+    if (Test-Path $localAttPath) {
+        try {
+            $localAttRaw = Read-Utf8File $localAttPath
+            if ($localAttRaw -and $localAttRaw.Trim().StartsWith('{')) {
+                $attendanceObj = $localAttRaw | ConvertFrom-Json
+                Write-Host "Carico presenze locali da $localAttPath..."
+            }
+        } catch {
+            Write-Warning "Impossibile leggere presenze locali: $($_.Exception.Message)"
+        }
+    }
+    $attendanceUrl = if ($null -ne $config.PSObject.Properties["attendanceApiUrl"] -and $config.attendanceApiUrl) { $config.attendanceApiUrl } else { $commentsUrl }
+    if ($attendanceUrl) {
+        try {
+            $sep = if ($attendanceUrl.Contains("?")) { "&" } else { "?" }
+            $attEndpoint = "$attendanceUrl${sep}type=attendance"
+            Write-Host "Verifico presenze remote da $attEndpoint..."
+            $remAttRaw = Fetch-UrlUtf8 $attEndpoint
+            if ($remAttRaw -and $remAttRaw.TrimStart().StartsWith('{')) {
+                $attParsed = $remAttRaw | ConvertFrom-Json
+                if ($null -ne $attParsed.PSObject.Properties["attendance"] -and $null -ne $attParsed.attendance) {
+                    $attendanceObj = $attParsed.attendance
+                    Write-Host "Presenze remote sincronizzate dal cloud."
+                }
+            }
+        } catch {
+            Write-Warning "Impossibile leggere presenze remote: $($_.Exception.Message)"
+        }
+    }
+
     # 3d) Anagrafica tesserati da export.csv / roster.csv / atleti.csv
     $rosterAthletes = New-Object System.Collections.Generic.List[object]
     $rosterCandidates = @(
@@ -1473,7 +1518,7 @@ if ($MyInvocation.InvocationName -ne '.') {
         }
     }
 
-    $dataset = Build-Dataset $officialResults.ToArray() $manualResults.ToArray() $startlistEntries.ToArray() $relays.ToArray() $config $startlistRelays.ToArray() $rosterAthletes.ToArray() $clubRankings.ToArray() $commentsList.ToArray()
+    $dataset = Build-Dataset $officialResults.ToArray() $manualResults.ToArray() $startlistEntries.ToArray() $relays.ToArray() $config $startlistRelays.ToArray() $rosterAthletes.ToArray() $clubRankings.ToArray() $commentsList.ToArray() $attendanceObj
     $datasetJson = $dataset | ConvertTo-Json -Depth 10 -Compress
 
     if ($PlaintextTestOutput) {

@@ -6,10 +6,21 @@
   const COACH_STORAGE_KEY = 'dinamica_coach_auth_v1';
   const COMMENTS_STORAGE_KEY = 'dinamica_coach_comments_v1';
   const COACH_AUTHOR_KEY = 'dinamica_coach_author_v1';
+  const ATTENDANCE_STORAGE_KEY = 'dinamica_attendance_local_v1';
+  const ATTENDANCE_PENDING_OPS_KEY = 'dinamica_attendance_pending_ops_v1';
+  const ATTENDANCE_API_URL = '/api/local/attendance';
   const DEFAULT_COMMENTS_API_URL =
     'https://script.google.com/macros/s/AKfycbx0kT52raw_Y1jRcYSnlWW9wGjI_TC71QRAcnWcKy-NdXE_77IJOagUSjPZcLxC7ixPNg/exec';
 
   const STROKE_ORDER = ['stile libero', 'dorso', 'rana', 'farfalla', 'misti', 'mista'];
+
+  function todayIsoDate() {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
 
   const state = {
     envelope: null,
@@ -26,7 +37,21 @@
     isCoach: false,
     authRole: 'swimmer',
     comments: [],
-    editingCommentContext: null
+    editingCommentContext: null,
+    attendanceAvailable: false,
+    attendanceCloudReady: false,
+    attendance: null,
+    attendanceDate: todayIsoDate(),
+    attendanceLastToday: todayIsoDate(),
+    attendanceLastFetchAt: 0,
+    attendanceLastMutationAt: 0,
+    attendanceCategory: 'ALL',
+    attendanceGender: 'ALL',
+    attendanceSearch: '',
+    attendancePeriod: 'season',
+    attendanceSettingsOpen: false,
+    attendanceSaveInFlight: false,
+    attendanceSavePending: false
   };
 
   const els = {
@@ -102,7 +127,33 @@
     clubRankingHighlight: document.getElementById('club-ranking-highlight'),
     clubRankingTableTitle: document.getElementById('club-ranking-table-title'),
     clubRankingMetaLabel: document.getElementById('club-ranking-meta-label'),
-    clubRankingTableWrap: document.getElementById('club-ranking-table-wrap')
+    clubRankingTableWrap: document.getElementById('club-ranking-table-wrap'),
+    navTabAttendance: document.getElementById('nav-tab-attendance'),
+    viewAttendance: document.getElementById('view-attendance'),
+    attPrevDay: document.getElementById('att-prev-day'),
+    attDateInput: document.getElementById('att-date-input'),
+    attNextDay: document.getElementById('att-next-day'),
+    attTodayBtn: document.getElementById('att-today-btn'),
+    attDateLabel: document.getElementById('att-date-label'),
+    attSaveStatus: document.getElementById('att-save-status'),
+    attRefreshBtn: document.getElementById('att-refresh-btn'),
+    attCoachInput: document.getElementById('att-coach-input'),
+    attPeriodSelect: document.getElementById('att-period-select'),
+    attGenderFilter: document.getElementById('att-gender-filter'),
+    attSearch: document.getElementById('att-search'),
+    attCategoryPills: document.getElementById('att-category-pills'),
+    attMarkAllBtn: document.getElementById('att-mark-all-btn'),
+    attClearDayBtn: document.getElementById('att-clear-day-btn'),
+    attToggleSettingsBtn: document.getElementById('att-toggle-settings-btn'),
+    attExportCsvBtn: document.getElementById('att-export-csv-btn'),
+    attSettingsPanel: document.getElementById('att-settings-panel'),
+    attResetSettingsBtn: document.getElementById('att-reset-settings-btn'),
+    attSettingsGrid: document.getElementById('att-settings-grid'),
+    attSummaryStrip: document.getElementById('att-summary-strip'),
+    attAthletesContainer: document.getElementById('att-athletes-container'),
+    attHistoryModal: document.getElementById('att-history-modal'),
+    attHistoryTitle: document.getElementById('att-history-title'),
+    attHistoryBody: document.getElementById('att-history-body')
   };
 
   /* ==================== UTILITY FORMATTING ==================== */
@@ -380,8 +431,18 @@
         : 'Passa alla modalità Allenatore';
     }
 
-    if (state.currentView === 'detail' && state.selectedAthleteId) {
-      renderAthleteDetail(state.selectedAthleteId);
+    updateAttendanceTabVisibility();
+    if (!canShowAttendanceTab() && state.currentView === 'attendance') {
+      switchView('athletes');
+    }
+
+    if (state.activeDataset) {
+      renderAthletesView();
+      if (state.currentView === 'detail' && state.selectedAthleteId) {
+        renderAthleteDetail(state.selectedAthleteId);
+      } else if (state.currentView === 'attendance' && canShowAttendanceTab()) {
+        renderAttendanceView();
+      }
     }
   }
 
@@ -570,6 +631,1124 @@
     }
   }
 
+  /* ==================== PRESENZE ALLENAMENTI (CLOUD + LOCALE) ==================== */
+
+  function isLocalPcEnvironment() {
+    const h = window.location.hostname;
+    return h === '127.0.0.1' || h === 'localhost';
+  }
+
+  function getAttendanceCloudUrl() {
+    return (
+      state.activeDataset?.attendanceApiUrl ||
+      state.activeDataset?.commentsApiUrl ||
+      DEFAULT_COMMENTS_API_URL ||
+      ''
+    );
+  }
+
+  function canShowAttendanceTab() {
+    return Boolean(state.isCoach);
+  }
+
+  function canShowAthleteAttendanceKpi() {
+    const hasRecords = Object.keys(state.attendance?.records || {}).length > 0;
+    return Boolean(state.attendanceCloudReady || state.attendanceAvailable || hasRecords);
+  }
+
+  function updateAttendanceTabVisibility() {
+    if (!els.navTabAttendance) return;
+    els.navTabAttendance.classList.toggle('hidden', !canShowAttendanceTab());
+  }
+
+  function refreshTodayDateIfRolledOver() {
+    const nowToday = todayIsoDate();
+    if (nowToday !== state.attendanceLastToday) {
+      if (state.attendanceDate === state.attendanceLastToday) {
+        state.attendanceDate = nowToday;
+      }
+      state.attendanceLastToday = nowToday;
+    }
+  }
+
+  function getDefaultWeeklyMax(category) {
+    const c = String(category || '').toLowerCase();
+    if (/esordienti\s*c|propaganda|reclutamento/.test(c)) {
+      return 2;
+    }
+    return 4;
+  }
+
+  function createDefaultAttendanceData() {
+    return {
+      version: 1,
+      updatedAt: null,
+      settings: {
+        weeklyMaxByCategory: {
+          'Esordienti C/Propaganda': 2,
+          'Esordienti C': 2,
+          'Reclutamento': 2,
+          'Esordienti B': 4,
+          'Esordienti A': 4,
+          'Ragazzi': 4,
+          'Juniores': 4,
+          'Cadetti': 4,
+          'Seniores': 4,
+          'Assoluti': 4,
+          'Altro': 4
+        },
+        coachByCategory: {}
+      },
+      records: {}
+    };
+  }
+
+  function normalizeAttendanceData(raw) {
+    const base = createDefaultAttendanceData();
+    if (!raw || typeof raw !== 'object') return base;
+    const settings = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
+    const mergedMax = { ...base.settings.weeklyMaxByCategory };
+    if (settings.weeklyMaxByCategory && typeof settings.weeklyMaxByCategory === 'object') {
+      for (const [k, v] of Object.entries(settings.weeklyMaxByCategory)) {
+        const n = Number(v);
+        if (Number.isInteger(n) && n >= 1 && n <= 7) {
+          mergedMax[k] = n;
+        }
+      }
+    }
+    const coachByCategory = {};
+    if (settings.coachByCategory && typeof settings.coachByCategory === 'object') {
+      for (const [k, v] of Object.entries(settings.coachByCategory)) {
+        const s = String(v || '').trim();
+        if (s) coachByCategory[k] = s;
+      }
+    }
+    const records = {};
+    if (raw.records && typeof raw.records === 'object') {
+      for (const [isoDate, dayMap] of Object.entries(raw.records)) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate) || !dayMap || typeof dayMap !== 'object') continue;
+        const cleanDay = {};
+        for (const [aid, entry] of Object.entries(dayMap)) {
+          if (!entry) continue;
+          if (typeof entry === 'object') {
+            cleanDay[aid] = {
+              coach: String(entry.coach || '').trim(),
+              updatedAt: String(entry.updatedAt || '')
+            };
+          } else {
+            cleanDay[aid] = { coach: '', updatedAt: '' };
+          }
+        }
+        if (Object.keys(cleanDay).length > 0) {
+          records[isoDate] = cleanDay;
+        }
+      }
+    }
+    return {
+      version: 1,
+      updatedAt: raw.updatedAt || null,
+      settings: {
+        weeklyMaxByCategory: mergedMax,
+        coachByCategory
+      },
+      records
+    };
+  }
+
+  function getWeeklyMaxForCategory(category) {
+    const cat = category || 'Altro';
+    const configured = state.attendance?.settings?.weeklyMaxByCategory?.[cat];
+    if (Number.isInteger(configured) && configured >= 1 && configured <= 7) {
+      return configured;
+    }
+    return getDefaultWeeklyMax(cat);
+  }
+
+  function getGroupCoachForCategory(category) {
+    if (!category || category === 'ALL') return '';
+    return state.attendance?.settings?.coachByCategory?.[category] || '';
+  }
+
+  function setAttendanceSaveStatus(kind, text) {
+    if (!els.attSaveStatus) return;
+    els.attSaveStatus.className = `att-save-pill ${kind || ''}`.trim();
+    els.attSaveStatus.textContent = text;
+  }
+
+  function loadAttendanceFromStorage() {
+    try {
+      const raw = localStorage.getItem(ATTENDANCE_STORAGE_KEY);
+      return raw ? normalizeAttendanceData(JSON.parse(raw)) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function saveAttendanceToStorage(data) {
+    try {
+      localStorage.setItem(ATTENDANCE_STORAGE_KEY, JSON.stringify(data));
+    } catch (_) { }
+  }
+
+  function loadPendingAttendanceOps() {
+    try {
+      const raw = localStorage.getItem(ATTENDANCE_PENDING_OPS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function savePendingAttendanceOps(ops) {
+    try {
+      localStorage.setItem(ATTENDANCE_PENDING_OPS_KEY, JSON.stringify(ops || []));
+    } catch (_) { }
+  }
+
+  function enqueuePendingAttendanceOp(op) {
+    const ops = loadPendingAttendanceOps();
+    if (op.action === 'toggle' && op.item) {
+      const key = `${op.item.date}|${op.item.athleteId}`;
+      const filtered = ops.filter((x) => !(x.action === 'toggle' && x.item && `${x.item.date}|${x.item.athleteId}` === key));
+      filtered.push(op);
+      savePendingAttendanceOps(filtered);
+      return;
+    }
+    if (op.action === 'save_settings') {
+      const filtered = ops.filter((x) => x.action !== 'save_settings');
+      filtered.push(op);
+      savePendingAttendanceOps(filtered);
+      return;
+    }
+    ops.push(op);
+    savePendingAttendanceOps(ops);
+  }
+
+  function applyPendingOpsToAttendance(attData, ops) {
+    if (!ops || ops.length === 0) return attData;
+    const merged = normalizeAttendanceData(attData);
+    for (const op of ops) {
+      if (op.action === 'toggle' && op.item) {
+        const it = op.item;
+        if (it.present) {
+          if (!merged.records[it.date]) merged.records[it.date] = {};
+          merged.records[it.date][it.athleteId] = {
+            coach: it.coach || '',
+            updatedAt: it.updatedAt || ''
+          };
+        } else if (merged.records[it.date]) {
+          delete merged.records[it.date][it.athleteId];
+          if (Object.keys(merged.records[it.date]).length === 0) {
+            delete merged.records[it.date];
+          }
+        }
+      } else if (op.action === 'batch' && Array.isArray(op.items)) {
+        for (const it of op.items) {
+          if (it.present) {
+            if (!merged.records[it.date]) merged.records[it.date] = {};
+            merged.records[it.date][it.athleteId] = {
+              coach: it.coach || '',
+              updatedAt: it.updatedAt || ''
+            };
+          } else if (merged.records[it.date]) {
+            delete merged.records[it.date][it.athleteId];
+            if (Object.keys(merged.records[it.date]).length === 0) {
+              delete merged.records[it.date];
+            }
+          }
+        }
+        if (op.settings) {
+          merged.settings = normalizeAttendanceData({ settings: op.settings }).settings;
+        }
+      } else if (op.action === 'save_settings' && op.settings) {
+        merged.settings = normalizeAttendanceData({ settings: op.settings }).settings;
+      }
+    }
+    return merged;
+  }
+
+  async function postAttendancePayloadToCloud(payload) {
+    const apiUrl = getAttendanceCloudUrl();
+    if (!apiUrl) return false;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return false;
+    }
+    try {
+      await fetch(apiUrl, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload)
+      });
+      return true;
+    } catch (err) {
+      console.warn('Sync cloud presenze non riuscito (salvato in coda offline):', err);
+      return false;
+    }
+  }
+
+  async function flushPendingAttendanceOps() {
+    const pending = loadPendingAttendanceOps();
+    if (pending.length === 0) return true;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+
+    const itemByKey = new Map();
+    let latestSettings = null;
+    for (const op of pending) {
+      if (op.action === 'toggle' && op.item) {
+        itemByKey.set(`${op.item.date}|${op.item.athleteId}`, op.item);
+      } else if (op.action === 'batch' && Array.isArray(op.items)) {
+        for (const it of op.items) {
+          itemByKey.set(`${it.date}|${it.athleteId}`, it);
+        }
+        if (op.settings) latestSettings = op.settings;
+      } else if (op.action === 'save_settings' && op.settings) {
+        latestSettings = op.settings;
+      }
+    }
+
+    const items = Array.from(itemByKey.values());
+    const payload = items.length > 0
+      ? { type: 'attendance', action: 'batch', items, settings: latestSettings, timestamp: new Date().toISOString() }
+      : { type: 'attendance', action: 'save_settings', settings: latestSettings, timestamp: new Date().toISOString() };
+
+    const ok = await postAttendancePayloadToCloud(payload);
+    if (ok) {
+      savePendingAttendanceOps([]);
+      const nowStr = new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      setAttendanceSaveStatus('saved', `✓ Sincronizzato cloud (${nowStr})`);
+      return true;
+    }
+    return false;
+  }
+
+  async function pushLocalRecordsToEmptyCloud() {
+    if (!state.isCoach || !state.attendance) return;
+    const athletesById = new Map((state.activeDataset?.athletes || []).map((a) => [a.id, a]));
+    const items = [];
+    for (const [isoDate, dayMap] of Object.entries(state.attendance.records || {})) {
+      for (const [aid, entry] of Object.entries(dayMap || {})) {
+        const ath = athletesById.get(aid);
+        items.push({
+          date: isoDate,
+          athleteId: aid,
+          athleteName: ath ? ath.name : '',
+          category: ath ? ath.category : '',
+          present: true,
+          coach: entry?.coach || '',
+          updatedAt: entry?.updatedAt || new Date().toISOString()
+        });
+      }
+    }
+    if (items.length === 0) return;
+    await postAttendancePayloadToCloud({
+      type: 'attendance',
+      action: 'batch',
+      items,
+      settings: state.attendance.settings,
+      timestamp: new Date().toISOString()
+    });
+  }
+
+  async function persistAttendanceToLocalFile() {
+    if (!isLocalPcEnvironment() || !state.attendance) return;
+    if (state.attendanceSaveInFlight) {
+      state.attendanceSavePending = true;
+      return;
+    }
+    state.attendanceSaveInFlight = true;
+    state.attendanceSavePending = false;
+
+    try {
+      const resp = await fetch(ATTENDANCE_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(state.attendance, null, 2)
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      if (!state.attendanceCloudReady) {
+        const nowStr = new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        setAttendanceSaveStatus('saved', `✓ Salvato su PC (${nowStr})`);
+      }
+    } catch (err) {
+      console.warn('Salvataggio file locale presenze non riuscito:', err);
+    } finally {
+      state.attendanceSaveInFlight = false;
+      if (state.attendanceSavePending) {
+        state.attendanceSavePending = false;
+        persistAttendanceToLocalFile();
+      }
+    }
+  }
+
+  async function saveAttendanceData(cloudOp = null) {
+    if (!state.attendance) state.attendance = createDefaultAttendanceData();
+    state.attendance.updatedAt = new Date().toISOString();
+    state.attendanceLastMutationAt = Date.now();
+    saveAttendanceToStorage(state.attendance);
+
+    if (isLocalPcEnvironment()) {
+      persistAttendanceToLocalFile();
+    }
+
+    if (cloudOp) {
+      const apiUrl = getAttendanceCloudUrl();
+      if (apiUrl) {
+        setAttendanceSaveStatus('saving', '⏳ Sincronizzazione cloud...');
+        const payload = { type: 'attendance', ...cloudOp, timestamp: state.attendance.updatedAt };
+        const sent = await postAttendancePayloadToCloud(payload);
+        if (sent) {
+          await flushPendingAttendanceOps();
+          const nowStr = new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+          if (state.attendanceCloudReady) {
+            setAttendanceSaveStatus('saved', `✓ Salvato e sincronizzato (${nowStr})`);
+          } else {
+            setAttendanceSaveStatus('saved', `✓ Salvato (${nowStr}) · Aggiorna Apps Script per sync multi-device`);
+          }
+        } else {
+          enqueuePendingAttendanceOp(cloudOp);
+          setAttendanceSaveStatus('error', '⏳ Offline · salvato sul dispositivo (invierà al ritorno rete)');
+        }
+      }
+    }
+  }
+
+  async function fetchRemoteAttendance(force = false) {
+    const apiUrl = getAttendanceCloudUrl();
+    if (!apiUrl) return false;
+    const now = Date.now();
+    if (!force && now - state.attendanceLastFetchAt < 8000) return state.attendanceCloudReady;
+    if (!force && now - state.attendanceLastMutationAt < 3500) return state.attendanceCloudReady;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+
+    state.attendanceLastFetchAt = now;
+
+    // Prima prova a inviare eventuali modifiche fatte offline
+    if (state.isCoach) {
+      await flushPendingAttendanceOps();
+    }
+
+    try {
+      const sep = apiUrl.includes('?') ? '&' : '?';
+      const resp = await fetch(`${apiUrl}${sep}type=attendance&ts=${Date.now()}`, {
+        method: 'GET',
+        cache: 'no-store'
+      });
+      if (!resp.ok) return false;
+      const payload = await resp.json();
+
+      if (payload && payload.attendance) {
+        state.attendanceCloudReady = true;
+        state.attendanceAvailable = true;
+        const remoteNorm = normalizeAttendanceData(payload.attendance);
+        const remoteCount = Object.keys(remoteNorm.records || {}).length;
+        const localCount = Object.keys(state.attendance?.records || {}).length;
+
+        // Se il foglio cloud è appena stato creato ed è vuoto ma il coach ha già presenze locali sul PC, caricale in automatico
+        if (remoteCount === 0 && localCount > 0 && state.isCoach) {
+          await pushLocalRecordsToEmptyCloud();
+          const nowStr = new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+          setAttendanceSaveStatus('saved', `✓ Presenze locali sincronizzate sul cloud (${nowStr})`);
+        } else {
+          const pending = loadPendingAttendanceOps();
+          state.attendance = applyPendingOpsToAttendance(remoteNorm, pending);
+          saveAttendanceToStorage(state.attendance);
+          if (isLocalPcEnvironment()) {
+            persistAttendanceToLocalFile();
+          }
+          const nowStr = new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+          setAttendanceSaveStatus('saved', `✓ Sincronizzato cloud (${nowStr})`);
+        }
+
+        if (state.activeDataset) {
+          if (state.currentView === 'attendance' && canShowAttendanceTab()) {
+            renderAttendanceView();
+          } else if (state.currentView === 'detail' && state.selectedAthleteId) {
+            renderAthleteDetail(state.selectedAthleteId);
+          } else if (state.currentView === 'athletes' && canShowAttendanceTab()) {
+            renderAthletesView();
+          }
+        }
+        return true;
+      }
+
+      // Lo script Google risponde ma è ancora la versione vecchia (solo commenti)
+      state.attendanceCloudReady = false;
+      if (state.isCoach) {
+        setAttendanceSaveStatus('error', '⚠ Aggiorna lo script Google Sheets per attivare il sync cloud');
+      }
+      return false;
+    } catch (err) {
+      console.warn('Impossibile scaricare presenze dal cloud:', err);
+      return false;
+    }
+  }
+
+  async function loadAttendanceData() {
+    refreshTodayDateIfRolledOver();
+    const cached = loadAttendanceFromStorage();
+    const embedded = state.activeDataset?.attendance ? normalizeAttendanceData(state.activeDataset.attendance) : null;
+    state.attendance = cached || embedded || createDefaultAttendanceData();
+    state.attendanceAvailable = Boolean(embedded || (cached && Object.keys(cached.records || {}).length > 0));
+    state.attendanceCloudReady = false;
+
+    // 1) Se su PC locale, carica subito anche eventuale file data/presenze.local.json
+    if (isLocalPcEnvironment()) {
+      try {
+        const resp = await fetch(`${ATTENDANCE_API_URL}?ts=${Date.now()}`, { cache: 'no-store' });
+        if (resp.ok) {
+          const payload = await resp.json();
+          if (payload && payload.available) {
+            state.attendanceAvailable = true;
+            if (payload.data) {
+              state.attendance = normalizeAttendanceData(payload.data);
+              saveAttendanceToStorage(state.attendance);
+              setAttendanceSaveStatus('saved', '✓ Caricato da file locale PC');
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('API locale presenze non disponibile:', err);
+      }
+    }
+
+    if (els.attCoachInput && !els.attCoachInput.value) {
+      els.attCoachInput.value = localStorage.getItem(COACH_AUTHOR_KEY) || 'Coach Luca';
+    }
+    updateAttendanceTabVisibility();
+
+    // 2) Sincronizzazione cloud automatica dal Foglio Google (in tempo reale)
+    await fetchRemoteAttendance(true);
+    updateAttendanceTabVisibility();
+  }
+
+  function shiftIsoDate(isoDate, deltaDays) {
+    const m = String(isoDate || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return todayIsoDate();
+    const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+    d.setUTCDate(d.getUTCDate() + deltaDays);
+    const y = d.getUTCFullYear();
+    const mo = String(d.getUTCMonth() + 1).padStart(2, '0');
+    const da = String(d.getUTCDate()).padStart(2, '0');
+    return `${y}-${mo}-${da}`;
+  }
+
+  function formatWeekdayDateIt(isoDate) {
+    const m = String(isoDate || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return isoDate || '—';
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    const weekday = d.toLocaleDateString('it-IT', { weekday: 'long' });
+    return `${weekday} ${m[3]}/${m[2]}/${m[1]}`;
+  }
+
+  function getIsoWeekKey(isoDate) {
+    const m = String(isoDate || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return '';
+    const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+    const dayNum = d.getUTCDay() || 7;
+    d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+    const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+    const weekNo = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+    return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+  }
+
+  function isDateInPeriod(isoDate, period, refIsoDate) {
+    if (period === 'season') return true;
+    const ref = refIsoDate || todayIsoDate();
+    if (period === 'week') {
+      return getIsoWeekKey(isoDate) === getIsoWeekKey(ref);
+    }
+    if (period === 'month') {
+      return isoDate.slice(0, 7) === ref.slice(0, 7);
+    }
+    if (period === '30d') {
+      const minDate = shiftIsoDate(ref, -29);
+      return isoDate >= minDate && isoDate <= ref;
+    }
+    return true;
+  }
+
+  function computeAttendanceStats(period = 'season', refIsoDate = todayIsoDate()) {
+    const athletes = state.activeDataset?.athletes || [];
+    const records = state.attendance?.records || {};
+    const athleteById = new Map();
+    for (const a of athletes) {
+      athleteById.set(a.id, a);
+    }
+
+    const refWeekKey = getIsoWeekKey(refIsoDate || todayIsoDate());
+    const catWeekDates = new Map();
+    const athletePresences = new Map();
+    const athleteDates = new Map();
+    const athleteThisWeek = new Map();
+    const distinctDates = new Set();
+
+    const allDates = Object.keys(records).sort();
+    for (const d of allDates) {
+      if (!isDateInPeriod(d, period, refIsoDate)) continue;
+      const dayMap = records[d];
+      if (!dayMap || typeof dayMap !== 'object') continue;
+      const presentIds = Object.keys(dayMap);
+      if (presentIds.length === 0) continue;
+
+      distinctDates.add(d);
+      const wk = getIsoWeekKey(d);
+
+      for (const aid of presentIds) {
+        const ath = athleteById.get(aid);
+        if (!ath) continue;
+        const cat = ath.category || 'Altro';
+        if (!catWeekDates.has(cat)) catWeekDates.set(cat, new Map());
+        const wkMap = catWeekDates.get(cat);
+        if (!wkMap.has(wk)) wkMap.set(wk, new Set());
+        wkMap.get(wk).add(d);
+
+        athletePresences.set(aid, (athletePresences.get(aid) || 0) + 1);
+        if (!athleteDates.has(aid)) athleteDates.set(aid, []);
+        athleteDates.get(aid).push({
+          date: d,
+          weekKey: wk,
+          coach: dayMap[aid]?.coach || ''
+        });
+        if (wk === refWeekKey) {
+          athleteThisWeek.set(aid, (athleteThisWeek.get(aid) || 0) + 1);
+        }
+      }
+    }
+
+    const byCategory = new Map();
+    for (const cat of getOrderedCategories(athletes)) {
+      const maxPerWeek = getWeeklyMaxForCategory(cat);
+      const wkMap = catWeekDates.get(cat) || new Map();
+      let totalExpected = 0;
+      let totalSessionsRecorded = 0;
+      for (const datesSet of wkMap.values()) {
+        totalSessionsRecorded += datesSet.size;
+        totalExpected += Math.min(datesSet.size, maxPerWeek);
+      }
+      byCategory.set(cat, {
+        maxPerWeek,
+        activeWeeks: wkMap.size,
+        totalExpected,
+        totalSessionsRecorded
+      });
+    }
+
+    const byAthlete = new Map();
+    for (const a of athletes) {
+      const cat = a.category || 'Altro';
+      const catStat = byCategory.get(cat) || {
+        maxPerWeek: getWeeklyMaxForCategory(cat),
+        activeWeeks: 0,
+        totalExpected: 0,
+        totalSessionsRecorded: 0
+      };
+      const presentCount = athletePresences.get(a.id) || 0;
+      const expectedCount = catStat.totalExpected;
+      const pct = expectedCount > 0 ? Math.min(100, Math.round((presentCount / expectedCount) * 100)) : null;
+      byAthlete.set(a.id, {
+        presentCount,
+        expectedCount,
+        pct,
+        maxPerWeek: catStat.maxPerWeek,
+        activeWeeks: catStat.activeWeeks,
+        sessionsRecorded: catStat.totalSessionsRecorded,
+        thisWeekCount: athleteThisWeek.get(a.id) || 0,
+        dates: (athleteDates.get(a.id) || []).slice().sort((x, y) => y.date.localeCompare(x.date))
+      });
+    }
+
+    return {
+      byAthlete,
+      byCategory,
+      totalDistinctDays: distinctDates.size
+    };
+  }
+
+  function attendancePctTone(pct) {
+    if (pct === null || pct === undefined) return 'att-pct-empty';
+    if (pct >= 75) return 'att-pct-high';
+    if (pct >= 50) return 'att-pct-mid';
+    return 'att-pct-low';
+  }
+
+  function getActiveCoachNameForCategory(category) {
+    const typed = String(els.attCoachInput?.value || '').trim();
+    if (typed) return typed;
+    const catCoach = getGroupCoachForCategory(category);
+    if (catCoach) return catCoach;
+    return localStorage.getItem(COACH_AUTHOR_KEY) || 'Coach';
+  }
+
+  function toggleAthleteAttendance(athleteId) {
+    if (!canShowAttendanceTab()) return;
+    if (!state.attendance) state.attendance = createDefaultAttendanceData();
+    const isoDate = state.attendanceDate || todayIsoDate();
+    if (!state.attendance.records[isoDate]) {
+      state.attendance.records[isoDate] = {};
+    }
+    const dayMap = state.attendance.records[isoDate];
+    const ath = (state.activeDataset?.athletes || []).find((a) => a.id === athleteId);
+    const nowIso = new Date().toISOString();
+    let isNowPresent = false;
+    let coachUsed = '';
+
+    if (dayMap[athleteId]) {
+      delete dayMap[athleteId];
+      if (Object.keys(dayMap).length === 0) {
+        delete state.attendance.records[isoDate];
+      }
+      isNowPresent = false;
+    } else {
+      coachUsed = getActiveCoachNameForCategory(ath?.category);
+      dayMap[athleteId] = {
+        coach: coachUsed,
+        updatedAt: nowIso
+      };
+      isNowPresent = true;
+    }
+
+    saveAttendanceData({
+      action: 'toggle',
+      item: {
+        date: isoDate,
+        athleteId,
+        athleteName: ath ? ath.name : '',
+        category: ath ? ath.category : '',
+        present: isNowPresent,
+        coach: coachUsed,
+        updatedAt: nowIso
+      }
+    });
+    renderAttendanceView();
+    renderAthletesView();
+  }
+
+  function getFilteredAttendanceAthletes() {
+    const ds = state.activeDataset;
+    if (!ds) return [];
+    const q = state.attendanceSearch.trim().toLowerCase();
+    return (ds.athletes || []).filter((a) => {
+      if (state.attendanceCategory !== 'ALL' && a.category !== state.attendanceCategory) return false;
+      if (state.attendanceGender !== 'ALL' && a.gender !== state.attendanceGender) return false;
+      if (q) {
+        const hay = `${a.name} ${a.birthYear || ''} ${a.category}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }
+
+  function markVisibleAttendance(markPresent) {
+    if (!canShowAttendanceTab()) return;
+    const filtered = getFilteredAttendanceAthletes();
+    if (filtered.length === 0) return;
+
+    const isoDate = state.attendanceDate || todayIsoDate();
+    if (!state.attendance) state.attendance = createDefaultAttendanceData();
+    const nowIso = new Date().toISOString();
+    const batchItems = [];
+
+    if (!markPresent) {
+      const existingCount = filtered.filter((a) => Boolean(state.attendance.records[isoDate]?.[a.id])).length;
+      if (existingCount === 0) return;
+      if (existingCount > 3 && !confirm(`Rimuovere la presenza di ${existingCount} atleti per il ${formatDateIt(isoDate)}?`)) {
+        return;
+      }
+      const dayMap = state.attendance.records[isoDate];
+      if (dayMap) {
+        for (const a of filtered) {
+          if (dayMap[a.id]) {
+            delete dayMap[a.id];
+            batchItems.push({
+              date: isoDate,
+              athleteId: a.id,
+              athleteName: a.name,
+              category: a.category,
+              present: false,
+              coach: '',
+              updatedAt: nowIso
+            });
+          }
+        }
+        if (Object.keys(dayMap).length === 0) {
+          delete state.attendance.records[isoDate];
+        }
+      }
+    } else {
+      if (!state.attendance.records[isoDate]) {
+        state.attendance.records[isoDate] = {};
+      }
+      const dayMap = state.attendance.records[isoDate];
+      for (const a of filtered) {
+        if (!dayMap[a.id]) {
+          const coach = getActiveCoachNameForCategory(a.category);
+          dayMap[a.id] = {
+            coach,
+            updatedAt: nowIso
+          };
+          batchItems.push({
+            date: isoDate,
+            athleteId: a.id,
+            athleteName: a.name,
+            category: a.category,
+            present: true,
+            coach,
+            updatedAt: nowIso
+          });
+        }
+      }
+    }
+
+    if (batchItems.length === 0) return;
+
+    saveAttendanceData({
+      action: 'batch',
+      items: batchItems
+    });
+    renderAttendanceView();
+    renderAthletesView();
+  }
+
+  function renderAttendanceSettingsGrid() {
+    if (!els.attSettingsGrid || !state.activeDataset) return;
+    const cats = getOrderedCategories(state.activeDataset.athletes || []);
+    els.attSettingsGrid.innerHTML = cats
+      .map((cat) => {
+        const maxVal = getWeeklyMaxForCategory(cat);
+        const coachVal = getGroupCoachForCategory(cat);
+        return `
+          <div class="att-setting-row">
+            <div class="att-setting-cat">${escapeHtml(cat)}</div>
+            <div class="att-setting-inputs">
+              <div>
+                <label>Max / sett.</label>
+                <input type="number" min="1" max="7" step="1" class="att-max-input" data-cat="${escapeHtml(cat)}" value="${maxVal}">
+              </div>
+              <div>
+                <label>Allenatore gruppo</label>
+                <input type="text" maxlength="40" class="att-group-coach-input" data-cat="${escapeHtml(cat)}" value="${escapeHtml(coachVal)}" placeholder="Es. Coach Luca">
+              </div>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    els.attSettingsGrid.querySelectorAll('.att-max-input').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const cat = inp.dataset.cat;
+        let val = parseInt(inp.value, 10);
+        if (!Number.isInteger(val) || val < 1) val = 1;
+        if (val > 7) val = 7;
+        inp.value = String(val);
+        if (!state.attendance) state.attendance = createDefaultAttendanceData();
+        state.attendance.settings.weeklyMaxByCategory[cat] = val;
+        saveAttendanceData({
+          action: 'save_settings',
+          settings: state.attendance.settings
+        });
+        renderAttendanceView();
+        renderAthletesView();
+      });
+    });
+
+    els.attSettingsGrid.querySelectorAll('.att-group-coach-input').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const cat = inp.dataset.cat;
+        const val = inp.value.trim();
+        if (!state.attendance) state.attendance = createDefaultAttendanceData();
+        if (val) {
+          state.attendance.settings.coachByCategory[cat] = val;
+        } else {
+          delete state.attendance.settings.coachByCategory[cat];
+        }
+        saveAttendanceData({
+          action: 'save_settings',
+          settings: state.attendance.settings
+        });
+        renderAttendanceView();
+      });
+    });
+  }
+
+  function renderAttendanceCategoryPills() {
+    if (!els.attCategoryPills || !state.activeDataset) return;
+    const athletes = state.activeDataset.athletes || [];
+    const cats = getOrderedCategories(athletes);
+    const counts = new Map();
+    for (const a of athletes) {
+      counts.set(a.category, (counts.get(a.category) || 0) + 1);
+    }
+
+    const pills = [
+      `<button type="button" class="cat-pill ${state.attendanceCategory === 'ALL' ? 'active' : ''}" data-att-cat="ALL">Tutti i gruppi (${athletes.length})</button>`,
+      ...cats.map((c) => {
+        const maxW = getWeeklyMaxForCategory(c);
+        return `<button type="button" class="cat-pill ${state.attendanceCategory === c ? 'active' : ''}" data-att-cat="${escapeHtml(c)}">${escapeHtml(c)} · ${maxW}/sett (${counts.get(c) || 0})</button>`;
+      })
+    ];
+
+    els.attCategoryPills.innerHTML = pills.join('');
+    els.attCategoryPills.querySelectorAll('[data-att-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.attendanceCategory = btn.dataset.attCat;
+        const defaultCoach = getGroupCoachForCategory(state.attendanceCategory);
+        if (defaultCoach && els.attCoachInput) {
+          els.attCoachInput.value = defaultCoach;
+        }
+        renderAttendanceView();
+      });
+    });
+  }
+
+  function renderAttendanceView() {
+    if (!canShowAttendanceTab() || !state.activeDataset) return;
+
+    const isoDate = state.attendanceDate || todayIsoDate();
+    if (els.attDateInput) els.attDateInput.value = isoDate;
+    if (els.attDateLabel) els.attDateLabel.textContent = formatWeekdayDateIt(isoDate);
+    if (els.attPeriodSelect) els.attPeriodSelect.value = state.attendancePeriod;
+    if (els.attGenderFilter) els.attGenderFilter.value = state.attendanceGender;
+
+    renderAttendanceCategoryPills();
+    if (state.attendanceSettingsOpen) {
+      renderAttendanceSettingsGrid();
+    }
+
+    const filtered = getFilteredAttendanceAthletes();
+    const stats = computeAttendanceStats(state.attendancePeriod, isoDate);
+    const dayMap = state.attendance?.records?.[isoDate] || {};
+
+    const presentTodayFiltered = filtered.filter((a) => Boolean(dayMap[a.id])).length;
+    const pctValues = filtered
+      .map((a) => stats.byAthlete.get(a.id)?.pct)
+      .filter((v) => v !== null && v !== undefined);
+    const avgPct = pctValues.length > 0
+      ? Math.round(pctValues.reduce((sum, v) => sum + v, 0) / pctValues.length)
+      : null;
+
+    const activeGroupLabel = state.attendanceCategory === 'ALL'
+      ? 'Tutte le categorie'
+      : `${state.attendanceCategory} · max ${getWeeklyMaxForCategory(state.attendanceCategory)}/sett`;
+
+    els.attSummaryStrip.innerHTML = `
+      <div class="att-stat-card">
+        <div class="att-stat-val">${presentTodayFiltered} / ${filtered.length}</div>
+        <div class="att-stat-lbl">Presenti il ${escapeHtml(formatDateShort(isoDate))}</div>
+      </div>
+      <div class="att-stat-card">
+        <div class="att-stat-val">${avgPct !== null ? `${avgPct}%` : '—'}</div>
+        <div class="att-stat-lbl">Media presenze visibili</div>
+      </div>
+      <div class="att-stat-card">
+        <div class="att-stat-val">${stats.totalDistinctDays}</div>
+        <div class="att-stat-lbl">Giorni registrati nel periodo</div>
+      </div>
+      <div class="att-stat-card">
+        <div class="att-stat-val" style="font-size:15px;">${escapeHtml(activeGroupLabel)}</div>
+        <div class="att-stat-lbl">Gruppo selezionato</div>
+      </div>
+    `;
+
+    if (filtered.length === 0) {
+      els.attAthletesContainer.innerHTML = '<div class="card empty-state">Nessun atleta trovato con i filtri selezionati.</div>';
+      return;
+    }
+
+    const grouped = new Map();
+    for (const cat of getOrderedCategories(filtered)) {
+      grouped.set(cat, []);
+    }
+    for (const a of filtered) {
+      grouped.get(a.category || 'Altro').push(a);
+    }
+
+    const htmlParts = [];
+    for (const [cat, list] of grouped.entries()) {
+      if (list.length === 0) continue;
+      const maxW = getWeeklyMaxForCategory(cat);
+      const groupCoach = getGroupCoachForCategory(cat);
+      const catPresentToday = list.filter((a) => Boolean(dayMap[a.id])).length;
+
+      const cardsHtml = list
+        .map((a) => {
+          const recToday = dayMap[a.id];
+          const isPresent = Boolean(recToday);
+          const st = stats.byAthlete.get(a.id) || { presentCount: 0, expectedCount: 0, pct: null, maxPerWeek: maxW };
+          const pctText = st.pct !== null ? `${st.pct}%` : '—';
+          const pctCls = attendancePctTone(st.pct);
+          const ratioText = st.expectedCount > 0 ? `${st.presentCount}/${st.expectedCount} all.` : '0 sessioni';
+          const metaTxt = [a.birthYear ? String(a.birthYear) : '', a.gender || ''].filter(Boolean).join(' · ');
+          const presentTag = isPresent
+            ? `<div class="att-card-present-tag">✓ Presente${recToday.coach ? ` · ${escapeHtml(recToday.coach)}` : ''}</div>`
+            : '';
+
+          return `
+            <div class="att-card ${isPresent ? 'att-present' : ''}" role="button" tabindex="0"
+              aria-pressed="${isPresent ? 'true' : 'false'}" data-att-athlete-id="${escapeHtml(a.id)}">
+              <div class="att-card-left">
+                <div class="att-check-circle" aria-hidden="true">✓</div>
+                <div class="att-card-info">
+                  <div class="att-card-name">${escapeHtml(a.name)}</div>
+                  <div class="att-card-sub">${escapeHtml(metaTxt || cat)}</div>
+                  ${presentTag}
+                </div>
+              </div>
+              <div class="att-card-right">
+                <span class="att-pct-badge ${pctCls}" title="Presenze su massimo ${st.maxPerWeek} allenamenti/settimana">${pctText}</span>
+                <div class="att-card-ratio-row">
+                  <span class="att-card-ratio">${escapeHtml(ratioText)}</span>
+                  <button type="button" class="att-history-btn" data-att-history-id="${escapeHtml(a.id)}"
+                    title="Vedi storico date presenze">📅</button>
+                </div>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+
+      htmlParts.push(`
+        <section class="category-section">
+          <div class="category-heading">
+            <div class="att-cat-meta">
+              <h2>${escapeHtml(cat)}</h2>
+              <span class="att-max-pill">Max ${maxW}/sett</span>
+              ${groupCoach ? `<span class="att-coach-pill">⏱️ ${escapeHtml(groupCoach)}</span>` : ''}
+            </div>
+            <span class="count-pill">Presenti oggi: ${catPresentToday} / ${list.length}</span>
+          </div>
+          <div class="att-grid">${cardsHtml}</div>
+        </section>
+      `);
+    }
+
+    els.attAthletesContainer.innerHTML = htmlParts.join('');
+
+    els.attAthletesContainer.querySelectorAll('.att-card').forEach((card) => {
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('.att-history-btn')) return;
+        toggleAthleteAttendance(card.dataset.attAthleteId);
+      });
+      card.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          toggleAthleteAttendance(card.dataset.attAthleteId);
+        }
+      });
+    });
+
+    els.attAthletesContainer.querySelectorAll('.att-history-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openAthleteAttendanceHistory(btn.dataset.attHistoryId);
+      });
+    });
+  }
+
+  function openAthleteAttendanceHistory(athleteId) {
+    const athlete = (state.activeDataset?.athletes || []).find((a) => a.id === athleteId);
+    if (!athlete || !els.attHistoryModal) return;
+
+    const seasonStats = computeAttendanceStats('season', todayIsoDate());
+    const st = seasonStats.byAthlete.get(athleteId) || {
+      presentCount: 0,
+      expectedCount: 0,
+      pct: null,
+      maxPerWeek: getWeeklyMaxForCategory(athlete.category),
+      activeWeeks: 0,
+      dates: []
+    };
+
+    els.attHistoryTitle.textContent = `📅 Storico Presenze · ${athlete.name}`;
+
+    const listHtml = st.dates.length === 0
+      ? '<div class="empty-state">Nessuna presenza ancora registrata per questo atleta.</div>'
+      : `<div class="att-history-list">${st.dates
+          .map((item) => `
+            <div class="att-history-item">
+              <span><strong>${escapeHtml(formatWeekdayDateIt(item.date))}</strong></span>
+              <span class="muted-small">${item.coach ? `⏱️ ${escapeHtml(item.coach)}` : 'Presente'}</span>
+            </div>
+          `)
+          .join('')}</div>`;
+
+    els.attHistoryBody.innerHTML = `
+      <div class="att-history-summary">
+        <div class="att-history-stat">
+          <strong>${st.pct !== null ? `${st.pct}%` : '—'}</strong>
+          <span>Presenze stagione</span>
+        </div>
+        <div class="att-history-stat">
+          <strong>${st.presentCount} / ${st.expectedCount}</strong>
+          <span>Allenamenti (${st.activeWeeks} sett.)</span>
+        </div>
+        <div class="att-history-stat">
+          <strong>${st.maxPerWeek} / sett.</strong>
+          <span>Target ${escapeHtml(athlete.category)}</span>
+        </div>
+      </div>
+      ${listHtml}
+    `;
+
+    els.attHistoryModal.classList.remove('hidden');
+  }
+
+  function exportAttendanceCsv() {
+    if (!state.activeDataset) return;
+    const athletes = state.activeDataset.athletes || [];
+    const stats = computeAttendanceStats(state.attendancePeriod, state.attendanceDate || todayIsoDate());
+    const headers = [
+      'Atleta',
+      'Categoria',
+      'Anno',
+      'Sesso',
+      'Max/Settimana',
+      'Presenze',
+      'Allenamenti Attesi',
+      'Percentuale',
+      'Settimane Attive',
+      'Ultima Presenza',
+      'Date Presenze'
+    ];
+    const rows = athletes.map((a) => {
+      const st = stats.byAthlete.get(a.id) || {
+        presentCount: 0,
+        expectedCount: 0,
+        pct: null,
+        maxPerWeek: getWeeklyMaxForCategory(a.category),
+        activeWeeks: 0,
+        dates: []
+      };
+      const lastDate = st.dates.length > 0 ? formatDateIt(st.dates[0].date) : '';
+      const allDatesStr = st.dates.map((d) => formatDateIt(d.date)).join(', ');
+      return [
+        `"${String(a.name || '').replace(/"/g, '""')}"`,
+        `"${String(a.category || '').replace(/"/g, '""')}"`,
+        `"${String(a.birthYear || '')}"`,
+        `"${String(a.gender || '')}"`,
+        `"${st.maxPerWeek}"`,
+        `"${st.presentCount}"`,
+        `"${st.expectedCount}"`,
+        `"${st.pct !== null ? st.pct + '%' : ''}"`,
+        `"${st.activeWeeks}"`,
+        `"${lastDate}"`,
+        `"${allDatesStr}"`
+      ];
+    });
+    const csvContent = '\uFEFF' + [headers.join(';'), ...rows.map((r) => r.join(';'))].join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `presenze_dinamica_${todayIsoDate()}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
   /* ==================== RENDERING ==================== */
 
   function computeRelayPbKeys(relays) {
@@ -655,6 +1834,10 @@
     renderRankingView();
     renderClubRankingsFilters();
     renderClubRankingsView();
+    updateAttendanceTabVisibility();
+    if (canShowAttendanceTab()) {
+      renderAttendanceView();
+    }
 
     if (state.currentView === 'detail' && state.selectedAthleteId) {
       renderAthleteDetail(state.selectedAthleteId);
@@ -663,12 +1846,24 @@
   }
 
   function switchView(viewName) {
+    if (viewName === 'attendance' && !canShowAttendanceTab()) {
+      viewName = 'athletes';
+    }
     state.currentView = viewName;
     els.viewAthletes.classList.toggle('hidden', viewName !== 'athletes');
     els.viewDetail.classList.toggle('hidden', viewName !== 'detail');
     els.viewRelays.classList.toggle('hidden', viewName !== 'relays');
     els.viewRanking.classList.toggle('hidden', viewName !== 'ranking');
     els.viewClubRankings.classList.toggle('hidden', viewName !== 'club-rankings');
+    if (els.viewAttendance) {
+      els.viewAttendance.classList.toggle('hidden', viewName !== 'attendance');
+    }
+
+    if (viewName === 'attendance' && canShowAttendanceTab()) {
+      refreshTodayDateIfRolledOver();
+      renderAttendanceView();
+      fetchRemoteAttendance(false);
+    }
 
     els.navTabs.forEach((tab) => {
       const target = tab.dataset.view;
@@ -766,6 +1961,10 @@
       grouped.get(a.category || 'Altro').push(a);
     }
 
+    const attendanceStats = canShowAttendanceTab()
+      ? computeAttendanceStats('season', todayIsoDate())
+      : null;
+
     const htmlParts = [];
     for (const [cat, list] of grouped.entries()) {
       if (list.length === 0) continue;
@@ -784,6 +1983,13 @@
           } else {
             summaryText = 'Nessuna gara registrata';
           }
+          let attBadgeHtml = '';
+          if (attendanceStats) {
+            const st = attendanceStats.byAthlete.get(a.id);
+            if (st && st.pct !== null) {
+              attBadgeHtml = `<span class="athlete-att-inline ${attendancePctTone(st.pct)}" title="Presenze allenamenti (${st.presentCount}/${st.expectedCount})">${st.pct}% pres.</span>`;
+            }
+          }
           const yearTxt = a.birthYear ? ` · ${a.birthYear}` : '';
           const sexTxt = a.gender ? ` · ${a.gender}` : '';
           return `
@@ -791,7 +1997,7 @@
               <div class="avatar ${avatarCls}">${escapeHtml(initialsOf(a.name))}</div>
               <div class="athlete-info">
                 <div class="athlete-name">${escapeHtml(a.name)}</div>
-                <div class="athlete-meta">${escapeHtml(a.category)}${escapeHtml(yearTxt)}${escapeHtml(sexTxt)}</div>
+                <div class="athlete-meta">${escapeHtml(a.category)}${escapeHtml(yearTxt)}${escapeHtml(sexTxt)}${attBadgeHtml}</div>
                 <div class="athlete-summary">${escapeHtml(summaryText)}</div>
               </div>
             </button>
@@ -887,6 +2093,46 @@
       .filter(Boolean)
       .join(' · ');
 
+    let attendanceKpiHtml = '';
+    let attendanceBarHtml = '';
+    let kpiStripCls = 'kpi-strip';
+    if (canShowAthleteAttendanceKpi()) {
+      const seasonStats = computeAttendanceStats('season', todayIsoDate());
+      const st = seasonStats.byAthlete.get(athleteId) || {
+        presentCount: 0,
+        expectedCount: 0,
+        pct: null,
+        maxPerWeek: getWeeklyMaxForCategory(athlete.category),
+        thisWeekCount: 0
+      };
+      kpiStripCls = 'kpi-strip kpi-strip-4';
+      const pctDisplay = st.pct !== null ? `${st.pct}%` : '—';
+      const subDisplay = st.expectedCount > 0
+        ? `${st.presentCount}/${st.expectedCount} · max ${st.maxPerWeek}/sett`
+        : `Max ${st.maxPerWeek}/sett`;
+      attendanceKpiHtml = `
+        <div class="kpi-box kpi-box-attendance">
+          <div class="kpi-val">${escapeHtml(pctDisplay)}</div>
+          <div class="kpi-lbl">Presenze allenamenti</div>
+          <div class="kpi-sub">${escapeHtml(subDisplay)}</div>
+        </div>
+      `;
+      if (st.expectedCount > 0 && st.pct !== null) {
+        const fillCls = st.pct >= 75 ? '' : st.pct >= 50 ? 'mid' : 'low';
+        attendanceBarHtml = `
+          <div class="hero-attendance-bar-wrap">
+            <div class="hero-attendance-bar-top">
+              <span>🏊 Costanza allenamenti: <strong>${st.pct}%</strong> (${st.presentCount} su ${st.expectedCount} attesi · max ${st.maxPerWeek}/sett)</span>
+              <span>Questa settimana: <strong>${st.thisWeekCount}/${st.maxPerWeek}</strong></span>
+            </div>
+            <div class="hero-attendance-track">
+              <div class="hero-attendance-fill ${fillCls}" style="width: ${st.pct}%;"></div>
+            </div>
+          </div>
+        `;
+      }
+    }
+
     els.athleteHeaderCard.innerHTML = `
       <div class="hero-main">
         <div>
@@ -894,7 +2140,7 @@
           <div class="hero-sub">${escapeHtml(subMeta)}</div>
         </div>
       </div>
-      <div class="kpi-strip">
+      <div class="${kpiStripCls}">
         <div class="kpi-box">
           <div class="kpi-val">${aRes.length}</div>
           <div class="kpi-lbl">Gare ufficiali</div>
@@ -907,7 +2153,9 @@
           <div class="kpi-val">${aEnt.length}</div>
           <div class="kpi-lbl">Iscrizioni startlist</div>
         </div>
+        ${attendanceKpiHtml}
       </div>
+      ${attendanceBarHtml}
     `;
 
     // Selettore gara per grafico
@@ -1712,6 +2960,8 @@
 
     savePassword(password);
 
+    await loadAttendanceData();
+
     els.authScreen.classList.add('hidden');
     els.appShell.classList.remove('hidden');
     renderApp();
@@ -1792,6 +3042,7 @@
         els.coachPinModal.classList.add('hidden');
         setCoachMode(true);
         fetchRemoteComments();
+        fetchRemoteAttendance(true);
       } else {
         els.coachPinError.textContent = 'PIN non corretto. Riprova.';
         els.coachPinError.classList.remove('hidden');
@@ -1920,6 +3171,121 @@
     });
 
     els.clubRankingTypeSelect.addEventListener('change', renderClubRankingsView);
+
+    // Eventi sezione Presenze (Coach locale PC)
+    if (els.attDateInput) {
+      els.attDateInput.addEventListener('change', (e) => {
+        if (e.target.value) {
+          state.attendanceDate = e.target.value;
+          renderAttendanceView();
+        }
+      });
+    }
+    if (els.attPrevDay) {
+      els.attPrevDay.addEventListener('click', () => {
+        state.attendanceDate = shiftIsoDate(state.attendanceDate, -1);
+        renderAttendanceView();
+      });
+    }
+    if (els.attNextDay) {
+      els.attNextDay.addEventListener('click', () => {
+        state.attendanceDate = shiftIsoDate(state.attendanceDate, 1);
+        renderAttendanceView();
+      });
+    }
+    if (els.attTodayBtn) {
+      els.attTodayBtn.addEventListener('click', () => {
+        state.attendanceDate = todayIsoDate();
+        renderAttendanceView();
+      });
+    }
+    if (els.attCoachInput) {
+      els.attCoachInput.addEventListener('change', (e) => {
+        const val = e.target.value.trim();
+        if (val) {
+          try {
+            localStorage.setItem(COACH_AUTHOR_KEY, val);
+          } catch (_) { }
+        }
+      });
+    }
+    if (els.attPeriodSelect) {
+      els.attPeriodSelect.addEventListener('change', (e) => {
+        state.attendancePeriod = e.target.value;
+        renderAttendanceView();
+      });
+    }
+    if (els.attGenderFilter) {
+      els.attGenderFilter.addEventListener('change', (e) => {
+        state.attendanceGender = e.target.value;
+        renderAttendanceView();
+      });
+    }
+    if (els.attSearch) {
+      els.attSearch.addEventListener('input', (e) => {
+        state.attendanceSearch = e.target.value;
+        renderAttendanceView();
+      });
+    }
+    if (els.attMarkAllBtn) {
+      els.attMarkAllBtn.addEventListener('click', () => markVisibleAttendance(true));
+    }
+    if (els.attClearDayBtn) {
+      els.attClearDayBtn.addEventListener('click', () => markVisibleAttendance(false));
+    }
+    if (els.attToggleSettingsBtn) {
+      els.attToggleSettingsBtn.addEventListener('click', () => {
+        state.attendanceSettingsOpen = !state.attendanceSettingsOpen;
+        els.attSettingsPanel.classList.toggle('hidden', !state.attendanceSettingsOpen);
+        if (state.attendanceSettingsOpen) {
+          renderAttendanceSettingsGrid();
+        }
+      });
+    }
+    if (els.attResetSettingsBtn) {
+      els.attResetSettingsBtn.addEventListener('click', () => {
+        if (!confirm('Ripristinare i valori predefiniti (Esordienti C/Reclutamento 2/sett, altre categorie 4/sett)?')) return;
+        const defaults = createDefaultAttendanceData().settings;
+        if (!state.attendance) state.attendance = createDefaultAttendanceData();
+        state.attendance.settings.weeklyMaxByCategory = { ...defaults.weeklyMaxByCategory };
+        saveAttendanceData({
+          action: 'save_settings',
+          settings: state.attendance.settings
+        });
+        renderAttendanceSettingsGrid();
+        renderAttendanceView();
+        renderAthletesView();
+      });
+    }
+    if (els.attRefreshBtn) {
+      els.attRefreshBtn.addEventListener('click', async () => {
+        refreshTodayDateIfRolledOver();
+        setAttendanceSaveStatus('saving', '⏳ Aggiornamento dal cloud...');
+        await fetchRemoteAttendance(true);
+        renderAttendanceView();
+      });
+    }
+    if (els.attExportCsvBtn) {
+      els.attExportCsvBtn.addEventListener('click', exportAttendanceCsv);
+    }
+
+    // Aggiornamento automatico giornaliero al rientro nell'app o al ritorno della rete
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && state.activeDataset) {
+        const prevDate = state.attendanceDate;
+        refreshTodayDateIfRolledOver();
+        if (state.currentView === 'attendance' && canShowAttendanceTab() && state.attendanceDate !== prevDate) {
+          renderAttendanceView();
+        }
+        fetchRemoteAttendance(false);
+      }
+    });
+
+    window.addEventListener('online', () => {
+      if (state.activeDataset) {
+        fetchRemoteAttendance(true);
+      }
+    });
   }
 
   async function init() {

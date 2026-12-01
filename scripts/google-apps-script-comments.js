@@ -1,28 +1,23 @@
 /**
  * =========================================================================
- * GOOGLE APPS SCRIPT · BACKEND COMMENTI TECNICI DINAMICA SPORT
+ * GOOGLE APPS SCRIPT · BACKEND COMMENTI TECNICI + PRESENZE DINAMICA SPORT
  * =========================================================================
- * Questo script gratuito si collega a un Google Sheet per salvare,
- * aggiornare e sincronizzare in tempo reale i commenti tecnici inseriti
- * dagli allenatori da smartphone o PC a bordo vasca.
+ * Questo script gratuito si collega al tuo Foglio Google per salvare e
+ * sincronizzare in tempo reale:
+ *  1) I commenti tecnici degli allenatori (scheda "Commenti")
+ *  2) Il registro presenze allenamenti multi-coach (scheda "Presenze")
+ *  3) I target settimanali e coach per gruppo (scheda "ImpostazioniPresenze")
  *
- * GUIDA DI INSTALLAZIONE (Richiede 2 minuti - 100% Gratuito):
- * 1. Apri Google Drive (https://drive.google.com/) e crea un nuovo "Foglio Google".
- * 2. Chiama il foglio ad esempio "Dinamica Sport - Commenti Coach".
- * 3. Rinomina la scheda in basso con "Commenti" (o lascia Foglio1).
- * 4. Nella prima riga inserisci le intestazioni di colonna:
- *    A1: Id | B1: AtletaId | C1: Atleta | D1: Data | E1: Gara | F1: Commento | G1: Allenatore | H1: DataAggiornamento
- * 5. Dal menu in alto del foglio clicca: Estensioni -> Apps Script.
- * 6. Cancella eventuale codice presente, incolla tutto questo file e clicca Salva (icona dischetto).
- * 7. In alto a destra clicca: Distribuisci -> Nuova distribuzione.
- * 8. Clicca sull'icona a ingranaggio -> seleziona "Applicazione web".
- * 9. Imposta:
- *    - Descrizione: "API Commenti Dinamica Sport"
- *    - Esegui come: "Utente corrente (tua-email)"
- *    - Chi può accedere: "Chiunque" (importante per permettere alla Web App di salvare i dati)
- * 10. Clicca "Distribuisci" e copia l'URL dell'applicazione web (termina con /exec).
- * 11. Incolla questo URL nel file "config.team.json" alla voce "commentsApiUrl":
- *     "commentsApiUrl": "https://script.google.com/macros/s/XXXXX/exec"
+ * COME AGGIORNARE LO SCRIPT ESISTENTE (60 secondi - stesso URL!):
+ * 1. Apri il tuo Foglio Google "Dinamica Sport - Commenti Coach" su Google Drive.
+ * 2. Menu in alto: Estensioni -> Apps Script.
+ * 3. Seleziona tutto, cancella e incolla l'intero contenuto di questo file.
+ * 4. Clicca Salva (icona dischetto).
+ * 5. In alto a destra: Distribuisci -> Gestisci distribuzioni.
+ * 6. Clicca l'icona matita (Modifica) sulla distribuzione attiva.
+ * 7. Alla voce "Versione" scegli "Nuova versione", poi clicca "Distribuisci".
+ *    (L'URL /exec rimane identico! Le schede "Presenze" e "ImpostazioniPresenze"
+ *     vengono create in automatico al primo utilizzo.)
  * =========================================================================
  */
 
@@ -45,17 +40,243 @@ function setupSheet() {
     sheet.getRange(1, 1, 1, 8).setFontWeight('bold').setBackground('#e0f2fe');
     sheet.setFrozenRows(1);
   }
+  return sheet;
+}
+
+function setupAttendanceSheets() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+
+  var attSheet = ss.getSheetByName('Presenze');
+  if (!attSheet) {
+    attSheet = ss.insertSheet('Presenze');
+  }
+  if (attSheet.getLastRow() === 0) {
+    attSheet.appendRow([
+      'Chiave',
+      'Data',
+      'AtletaId',
+      'Atleta',
+      'Categoria',
+      'Allenatore',
+      'DataAggiornamento'
+    ]);
+    attSheet.getRange(1, 1, 1, 7).setFontWeight('bold').setBackground('#dcfce7');
+    attSheet.setFrozenRows(1);
+  }
+
+  var cfgSheet = ss.getSheetByName('ImpostazioniPresenze');
+  if (!cfgSheet) {
+    cfgSheet = ss.insertSheet('ImpostazioniPresenze');
+  }
+  if (cfgSheet.getLastRow() === 0) {
+    cfgSheet.appendRow([
+      'Categoria',
+      'MaxSettimana',
+      'AllenatoreGruppo',
+      'DataAggiornamento'
+    ]);
+    cfgSheet.getRange(1, 1, 1, 4).setFontWeight('bold').setBackground('#e0f2fe');
+    cfgSheet.setFrozenRows(1);
+  }
+
+  return { attSheet: attSheet, cfgSheet: cfgSheet };
+}
+
+function formatSheetIsoDate_(val) {
+  if (val instanceof Date) {
+    return Utilities.formatDate(val, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  }
+  var s = String(val || '').trim();
+  if (s.charAt(0) === "'") {
+    s = s.substring(1);
+  }
+  var m = s.match(/^(\d{4}-\d{2}-\d{2})/);
+  return m ? m[1] : s;
+}
+
+function jsonOut_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function buildAttendancePayload_() {
+  var sheets = setupAttendanceSheets();
+  var attRows = sheets.attSheet.getDataRange().getValues();
+  var cfgRows = sheets.cfgSheet.getDataRange().getValues();
+
+  var records = {};
+  var latestUpdated = '';
+
+  for (var i = 1; i < attRows.length; i++) {
+    var r = attRows[i];
+    var isoDate = formatSheetIsoDate_(r[1]);
+    var athleteId = String(r[2] || '').trim();
+    if (!isoDate || !athleteId) continue;
+
+    var coach = String(r[5] || '').trim();
+    var updatedAt = String(r[6] || '').trim();
+    if (updatedAt && updatedAt > latestUpdated) {
+      latestUpdated = updatedAt;
+    }
+
+    if (!records[isoDate]) {
+      records[isoDate] = {};
+    }
+    records[isoDate][athleteId] = {
+      coach: coach,
+      updatedAt: updatedAt
+    };
+  }
+
+  var weeklyMaxByCategory = {};
+  var coachByCategory = {};
+
+  for (var j = 1; j < cfgRows.length; j++) {
+    var cr = cfgRows[j];
+    var cat = String(cr[0] || '').trim();
+    if (!cat) continue;
+    var maxW = parseInt(cr[1], 10);
+    if (!isNaN(maxW) && maxW >= 1 && maxW <= 7) {
+      weeklyMaxByCategory[cat] = maxW;
+    }
+    var gCoach = String(cr[2] || '').trim();
+    if (gCoach) {
+      coachByCategory[cat] = gCoach;
+    }
+    var cUpd = String(cr[3] || '').trim();
+    if (cUpd && cUpd > latestUpdated) {
+      latestUpdated = cUpd;
+    }
+  }
+
+  return {
+    attendance: {
+      version: 1,
+      updatedAt: latestUpdated || new Date().toISOString(),
+      settings: {
+        weeklyMaxByCategory: weeklyMaxByCategory,
+        coachByCategory: coachByCategory
+      },
+      records: records
+    }
+  };
+}
+
+function applyAttendanceItems_(attSheet, items) {
+  if (!items || !items.length) return;
+
+  var rows = attSheet.getDataRange().getValues();
+  var rowIndexByKey = {};
+  for (var i = 1; i < rows.length; i++) {
+    var k = String(rows[i][0] || '').trim();
+    if (!k) {
+      var dFallback = formatSheetIsoDate_(rows[i][1]);
+      var aFallback = String(rows[i][2] || '').trim();
+      if (dFallback && aFallback) k = dFallback + '|' + aFallback;
+    }
+    if (k) {
+      rowIndexByKey[k] = i + 1; // 1-based sheet row
+    }
+  }
+
+  var rowsToDelete = [];
+  var rowsToAppend = [];
+
+  for (var m = 0; m < items.length; m++) {
+    var item = items[m] || {};
+    var isoDate = formatSheetIsoDate_(item.date);
+    var athleteId = String(item.athleteId || '').trim();
+    if (!isoDate || !athleteId) continue;
+
+    var key = isoDate + '|' + athleteId;
+    var present = Boolean(item.present);
+    var athleteName = String(item.athleteName || '').trim();
+    var category = String(item.category || '').trim();
+    var coach = String(item.coach || '').trim();
+    var updatedAt = String(item.updatedAt || new Date().toISOString());
+    var existingRow = rowIndexByKey[key] || 0;
+
+    if (present) {
+      var rowVals = [key, "'" + isoDate, athleteId, athleteName, category, coach, updatedAt];
+      if (existingRow > 0) {
+        attSheet.getRange(existingRow, 1, 1, 7).setValues([rowVals]);
+      } else {
+        rowsToAppend.push(rowVals);
+        rowIndexByKey[key] = -1; // evita duplicati nello stesso batch
+      }
+    } else if (existingRow > 0) {
+      rowsToDelete.push(existingRow);
+      delete rowIndexByKey[key];
+    }
+  }
+
+  // Elimina dal basso verso l'alto per non sfalsare gli indici
+  if (rowsToDelete.length > 0) {
+    rowsToDelete.sort(function (a, b) { return b - a; });
+    var prev = -1;
+    for (var d = 0; d < rowsToDelete.length; d++) {
+      if (rowsToDelete[d] !== prev) {
+        attSheet.deleteRow(rowsToDelete[d]);
+        prev = rowsToDelete[d];
+      }
+    }
+  }
+
+  if (rowsToAppend.length > 0) {
+    var startRow = attSheet.getLastRow() + 1;
+    attSheet.getRange(startRow, 1, rowsToAppend.length, 7).setValues(rowsToAppend);
+  }
+}
+
+function saveAttendanceSettings_(cfgSheet, settings) {
+  if (!settings || typeof settings !== 'object') return;
+  var weeklyMax = settings.weeklyMaxByCategory || {};
+  var coachByCat = settings.coachByCategory || {};
+  var catsMap = {};
+  var k;
+  for (k in weeklyMax) {
+    if (weeklyMax.hasOwnProperty(k)) catsMap[k] = true;
+  }
+  for (k in coachByCat) {
+    if (coachByCat.hasOwnProperty(k)) catsMap[k] = true;
+  }
+
+  var cats = Object.keys(catsMap).sort();
+  var nowIso = new Date().toISOString();
+
+  if (cfgSheet.getLastRow() > 1) {
+    cfgSheet.getRange(2, 1, cfgSheet.getLastRow() - 1, 4).clearContent();
+  }
+
+  var outRows = [];
+  for (var i = 0; i < cats.length; i++) {
+    var cat = cats[i];
+    var maxW = parseInt(weeklyMax[cat], 10);
+    if (isNaN(maxW) || maxW < 1 || maxW > 7) maxW = 4;
+    var gCoach = String(coachByCat[cat] || '').trim();
+    outRows.push([cat, maxW, gCoach, nowIso]);
+  }
+
+  if (outRows.length > 0) {
+    cfgSheet.getRange(2, 1, outRows.length, 4).setValues(outRows);
+  }
 }
 
 function doGet(e) {
   try {
-    var ss = SpreadsheetApp.getActiveSpreadsheet();
-    var sheet = ss.getSheetByName('Commenti') || ss.getActiveSheet();
+    var reqType = (e && e.parameter && e.parameter.type)
+      ? String(e.parameter.type).toLowerCase().trim()
+      : 'comments';
+
+    if (reqType === 'attendance') {
+      return jsonOut_(buildAttendancePayload_());
+    }
+
+    var sheet = setupSheet();
     var rows = sheet.getDataRange().getValues();
 
     if (rows.length <= 1) {
-      return ContentService.createTextOutput(JSON.stringify({ comments: [] }))
-        .setMimeType(ContentService.MimeType.JSON);
+      return jsonOut_({ comments: [] });
     }
 
     var headers = rows[0].map(function (h) {
@@ -77,13 +298,7 @@ function doGet(e) {
       var text = colText >= 0 ? String(r[colText]).trim() : '';
       if (!text) continue;
 
-      var dt = colDate >= 0 ? r[colDate] : '';
-      var isoDate = '';
-      if (dt instanceof Date) {
-        isoDate = Utilities.formatDate(dt, Session.getScriptTimeZone(), 'yyyy-MM-dd');
-      } else {
-        isoDate = String(dt).trim();
-      }
+      var isoDate = colDate >= 0 ? formatSheetIsoDate_(r[colDate]) : '';
 
       comments.push({
         id: colId >= 0 ? String(r[colId]) : 'c_' + i,
@@ -97,23 +312,17 @@ function doGet(e) {
       });
     }
 
-    return ContentService.createTextOutput(JSON.stringify({ comments: comments }))
-      .setMimeType(ContentService.MimeType.JSON);
+    return jsonOut_({ comments: comments });
   } catch (err) {
-    return ContentService.createTextOutput(JSON.stringify({ error: err.toString() }))
-      .setMimeType(ContentService.MimeType.JSON);
+    return jsonOut_({ error: err.toString() });
   }
 }
 
 function doPost(e) {
   var lock = LockService.getScriptLock();
-  lock.tryLock(10000);
+  lock.tryLock(15000);
 
   try {
-    setupSheet();
-    var ss = SpreadsheetApp.getActiveSpreadsheet();
-    var sheet = ss.getSheetByName('Commenti') || ss.getActiveSheet();
-
     var payload = {};
     if (e && e.postData && e.postData.contents) {
       payload = JSON.parse(e.postData.contents);
@@ -121,11 +330,34 @@ function doPost(e) {
       payload = e.parameter;
     }
 
+    if (String(payload.type || '').toLowerCase() === 'attendance') {
+      var sheets = setupAttendanceSheets();
+      var attAction = String(payload.action || 'toggle').toLowerCase();
+
+      if (attAction === 'toggle') {
+        applyAttendanceItems_(sheets.attSheet, [payload.item || payload]);
+      } else if (attAction === 'batch') {
+        applyAttendanceItems_(sheets.attSheet, payload.items || []);
+        if (payload.settings) {
+          saveAttendanceSettings_(sheets.cfgSheet, payload.settings);
+        }
+      } else if (attAction === 'save_settings') {
+        saveAttendanceSettings_(sheets.cfgSheet, payload.settings || {});
+      }
+
+      return jsonOut_({
+        success: true,
+        type: 'attendance',
+        action: attAction,
+        updatedAt: new Date().toISOString()
+      });
+    }
+
+    var sheet = setupSheet();
     var action = payload.action || 'save';
     var c = payload.comment || payload;
-    if (!c || !c.text && action !== 'delete') {
-      return ContentService.createTextOutput(JSON.stringify({ success: false, message: 'Dati mancanti' }))
-        .setMimeType(ContentService.MimeType.JSON);
+    if (!c || (!c.text && action !== 'delete')) {
+      return jsonOut_({ success: false, message: 'Dati mancanti' });
     }
 
     var id = String(c.id || '');
@@ -143,7 +375,7 @@ function doPost(e) {
     for (var i = 1; i < rows.length; i++) {
       var rId = String(rows[i][0]);
       var rAid = String(rows[i][1]);
-      var rDate = String(rows[i][3]);
+      var rDate = formatSheetIsoDate_(rows[i][3]);
       var rEvent = String(rows[i][4]);
 
       if (id && rId === id) {
@@ -160,12 +392,10 @@ function doPost(e) {
       if (foundRowIdx > 0) {
         sheet.deleteRow(foundRowIdx);
       }
-      return ContentService.createTextOutput(JSON.stringify({ success: true, action: 'deleted' }))
-        .setMimeType(ContentService.MimeType.JSON);
+      return jsonOut_({ success: true, action: 'deleted' });
     }
 
     if (foundRowIdx > 0) {
-      // Aggiorna riga esistente
       sheet.getRange(foundRowIdx, 1, 1, 8).setValues([[
         id,
         athleteId,
@@ -177,7 +407,6 @@ function doPost(e) {
         updatedAt
       ]]);
     } else {
-      // Nuova riga
       sheet.appendRow([
         id,
         athleteId,
@@ -190,11 +419,9 @@ function doPost(e) {
       ]);
     }
 
-    return ContentService.createTextOutput(JSON.stringify({ success: true, action: 'saved', id: id }))
-      .setMimeType(ContentService.MimeType.JSON);
+    return jsonOut_({ success: true, action: 'saved', id: id });
   } catch (err) {
-    return ContentService.createTextOutput(JSON.stringify({ success: false, error: err.toString() }))
-      .setMimeType(ContentService.MimeType.JSON);
+    return jsonOut_({ success: false, error: err.toString() });
   } finally {
     lock.releaseLock();
   }
