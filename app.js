@@ -15,6 +15,10 @@
   const GOALS_STORAGE_KEY = 'dinamica_athlete_goals_v1';
   const GOALS_LOCAL_API_URL = '/api/local/goals';
   const GOALS_EFFECTIVE_FROM = '2026-12-15';
+  const TROPHIES_STORAGE_KEY = 'dinamica_athlete_trophies_v1';
+  const TROPHIES_LOCAL_API_URL = '/api/local/trophies';
+  const TROPHIES_EFFECTIVE_FROM = '2027-01-01';
+  const TROPHIES_TRAINING_START = '2027-01-07'; // Pausa 01/01–06/01/2027 esclusa dagli allenamenti
   const DEFAULT_COMMENTS_API_URL =
     'https://script.google.com/macros/s/AKfycbx0kT52raw_Y1jRcYSnlWW9wGjI_TC71QRAcnWcKy-NdXE_77IJOagUSjPZcLxC7ixPNg/exec';
 
@@ -45,6 +49,26 @@
 
   const GREEN_FLAG_SVG =
     '<svg class="green-flag-svg" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M2.5 1.5a.75.75 0 0 1 .75.75v12a.75.75 0 0 1-1.5 0v-12a.75.75 0 0 1 .75-.75Zm1.75 1h8.85a.5.5 0 0 1 .41.78L11.7 6l1.81 2.72a.5.5 0 0 1-.41.78H4.25v-7Z"/></svg>';
+
+  const COACH_TROPHY_PRESETS = {
+    impegno: { title: 'Impegno Esemplare', desc: 'Costanza, attenzione e grinta in allenamento', icon: 'flame' },
+    atleta_mese: { title: 'Atleta del Mese', desc: 'Riconoscimento speciale dello staff tecnico', icon: 'star' },
+    spirito_squadra: { title: 'Spirito di Squadra', desc: 'Energia positiva e sostegno ai compagni', icon: 'team' },
+    fair_play: { title: 'Fair Play', desc: 'Correttezza e rispetto dentro e fuori vasca', icon: 'medal' },
+    tecnica: { title: 'Miglior Tecnica / Virata', desc: 'Cura esemplare di stile, partenza o virata', icon: 'trophy' },
+    superamento: { title: 'Superamento Limiti', desc: 'Grande crescita mentale e sportiva', icon: 'crown' }
+  };
+
+  const TROPHY_ICONS_SVG = {
+    trophy: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4V2h10v2h4v4c0 2.76-2.05 5.04-4.72 5.42A6.01 6.01 0 0 1 13 16.92V19h4v2H7v-2h4v-2.08a6.01 6.01 0 0 1-3.28-3.5C5.05 13.04 3 10.76 3 8V4h4Zm0 2H5v2c0 1.48.96 2.74 2.29 3.19A6.1 6.1 0 0 1 7 9.5V6Zm10 0v3.5c0 .59-.1 1.15-.29 1.69C18.04 10.74 19 9.48 19 8V6h-2Z"/></svg>',
+    flame: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 2.2c.3 2.5-1.1 4.4-2.4 5.9-1.2 1.4-2.1 2.5-2.1 4.1 0 1.6 1.2 2.9 2.8 3-.9-.9-1.1-2.2-.3-3.3.5-.7 1.3-1.2 1.7-2.1.6 1.2 1.8 2.1 2.2 3.6.5 1.8-.3 3.7-1.9 4.7 3.2-.6 5.5-3.4 5.5-6.8 0-3.9-2.7-6.9-5.5-9.1ZM12 22c-4.1 0-7.5-3.2-7.5-7.4 0-3.2 2-5.9 4.3-8.2-.2 1.7.5 3.1 1.5 4.1-.5-2.3.9-4.7 3.2-6.5-1.7 3.2 1.1 5.1 2.3 7.4.9 1.7.7 4-.4 5.5-.9 1.3-2.1 2.1-3.4 2.1-1.6 0-2.9-1.2-3-2.8-.8 1.2-.6 3 .5 4.1.7.8 1.6 1.7 2.5 1.7Z"/></svg>',
+    target: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10h-2a8 8 0 1 1-8-8V2Zm0 4a6 6 0 1 0 6 6h-2a4 4 0 1 1-4-4V6Zm0 4a2 2 0 1 0 2 2 2 2 0 0 0-2-2Zm8.3-6.3 1.4 1.4-6.9 6.9-1.4-1.4 6.9-6.9Z"/></svg>',
+    star: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5-4.8-4.6 6.6-.9L12 2.5Z"/></svg>',
+    medal: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 2h4l1 4 1-4h4l-2.5 7h-5L7 2Zm5 8a6 6 0 1 1 0 12 6 6 0 0 1 0-12Zm0 2.5-1.1 2.2-2.4.3 1.8 1.7-.4 2.4 2.1-1.1 2.1 1.1-.4-2.4 1.8-1.7-2.4-.3L12 12.5Z"/></svg>',
+    wave: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 15.5c1.7 0 2.4-1.2 4-1.2s2.3 1.2 4 1.2 2.4-1.2 4-1.2 2.3 1.2 4 1.2 2.4-1.2 4-1.2v2.4c-1.7 0-2.4 1.2-4 1.2s-2.3-1.2-4-1.2-2.4 1.2-4 1.2-2.3-1.2-4-1.2-2.4 1.2-4 1.2v-2.4Zm0-5.2c1.7 0 2.4-1.2 4-1.2s2.3 1.2 4 1.2 2.4-1.2 4-1.2 2.3 1.2 4 1.2 2.4-1.2 4-1.2v2.4c-1.7 0-2.4 1.2-4 1.2s-2.3-1.2-4-1.2-2.4 1.2-4 1.2-2.3-1.2-4-1.2-2.4 1.2-4 1.2v-2.4Z"/></svg>',
+    team: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3Zm-8 0a3 3 0 1 0-3-3 3 3 0 0 0 3 3Zm0 2c-2.67 0-8 1.34-8 4v2h10v-2c0-1.5.75-2.75 1.94-3.62A10.9 10.9 0 0 0 8 13Zm8 0c-.36 0-.73.03-1.1.07 1.3.94 2.1 2.26 2.1 3.93v2h7v-2c0-2.66-5.33-4-8-4Z"/></svg>',
+    crown: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 18h18v2H3v-2Zm0-2L5 7l4.5 4L12 5l2.5 6L19 7l2 9H3Z"/></svg>'
+  };
 
   const DEFAULT_COACHES = [
     {
@@ -99,6 +123,14 @@
     goalsLastMutationAt: 0,
     editingGoalContext: null,
     simulatedRaces: [],
+    trophies: [],
+    trophiesCloudReady: false,
+    trophiesLocalApiAvailable: false,
+    trophiesLastFetchAt: 0,
+    trophiesLastMutationAt: 0,
+    trophyFilter: 'all',
+    trophiesPreview2027: false,
+    editingCoachTrophyContext: null,
     attendanceAvailable: false,
     attendanceCloudReady: false,
     attendance: null,
@@ -187,6 +219,27 @@
     simRaceDate: document.getElementById('sim-race-date'),
     simRaceStatus: document.getElementById('sim-race-status'),
     confirmSimRaceBtn: document.getElementById('confirm-sim-race-btn'),
+    athleteTrophiesCard: document.getElementById('athlete-trophies-card'),
+    athleteTrophiesCounter: document.getElementById('athlete-trophies-counter'),
+    athleteTrophiesSubtitle: document.getElementById('athlete-trophies-subtitle'),
+    athleteTrophiesActions: document.getElementById('athlete-trophies-actions'),
+    previewTrophiesBtn: document.getElementById('preview-trophies-btn'),
+    addCoachTrophyBtn: document.getElementById('add-coach-trophy-btn'),
+    athleteTrophiesPreviewBanner: document.getElementById('athlete-trophies-preview-banner'),
+    athleteTrophiesFilters: document.getElementById('athlete-trophies-filters'),
+    athleteTrophiesGrid: document.getElementById('athlete-trophies-grid'),
+    coachTrophyModal: document.getElementById('coach-trophy-modal'),
+    coachTrophyModalTitle: document.getElementById('coach-trophy-modal-title'),
+    coachTrophyAthleteSummary: document.getElementById('coach-trophy-athlete-summary'),
+    coachTrophyPreset: document.getElementById('coach-trophy-preset'),
+    coachTrophyTitle: document.getElementById('coach-trophy-title'),
+    coachTrophyDate: document.getElementById('coach-trophy-date'),
+    coachTrophyDesc: document.getElementById('coach-trophy-desc'),
+    coachTrophyIcon: document.getElementById('coach-trophy-icon'),
+    coachTrophyDedication: document.getElementById('coach-trophy-dedication'),
+    coachTrophyModalStatus: document.getElementById('coach-trophy-modal-status'),
+    saveCoachTrophyBtn: document.getElementById('save-coach-trophy-btn'),
+    deleteCoachTrophyBtn: document.getElementById('delete-coach-trophy-btn'),
     athletePbList: document.getElementById('athlete-pb-list'),
     chartEventSelect: document.getElementById('chart-event-select'),
     chartPoolSelect: document.getElementById('chart-pool-select'),
@@ -1645,6 +1698,12 @@
       ? getEffectiveGoalDate(existingGoal)
       : (existingSameSlot ? getEffectiveGoalDate(existingSameSlot) : todayEff);
 
+    // Storico permanente: se l'obiettivo precedente era già stato centrato dal 01/01/2027, archivialo prima di aggiornarlo
+    const prevToCheck = existingGoal || existingSameSlot;
+    if (prevToCheck && prevToCheck.targetCs !== parsedTime.timeCs) {
+      archiveGoalIfAchieved(athlete, prevToCheck);
+    }
+
     const savedGoal = {
       id: goalId,
       athleteId: athlete.id,
@@ -1686,6 +1745,12 @@
     const target = getActiveGoalsList().find((g) => g.id === goalId);
     if (!target) return;
     if (!confirm(`Eliminare l'obiettivo ${target.event} (${target.pool}) · ${target.targetFormatted}?`)) return;
+
+    // Storico permanente: se l'obiettivo era già stato centrato dal 01/01/2027, resta salvato nei trofei
+    const athleteObj = (state.activeDataset?.athletes || []).find((a) => a.id === target.athleteId);
+    if (athleteObj) {
+      archiveGoalIfAchieved(athleteObj, target);
+    }
 
     const tombstone = {
       ...target,
@@ -1774,6 +1839,1233 @@
 
   function clearSimulatedRacesForAthlete(athleteId) {
     state.simulatedRaces = (state.simulatedRaces || []).filter((r) => r.athleteId !== athleteId);
+    renderAthletesView();
+    if (state.selectedAthleteId) {
+      renderAthleteDetail(state.selectedAthleteId);
+    }
+  }
+
+  /* ==================== BACHECA TROFEI (AUTOMATICI + COACH + STORICO) ==================== */
+
+  function extractStrokeFromEvent(eventName) {
+    const s = String(eventName || '').toLowerCase();
+    if (/misti|mista/.test(s)) return 'Misti';
+    if (/stile/.test(s)) return 'Stile libero';
+    if (/dorso/.test(s)) return 'Dorso';
+    if (/rana/.test(s)) return 'Rana';
+    if (/farfalla|delfino/.test(s)) return 'Farfalla';
+    return null;
+  }
+
+  function sanitizeTrophyRecord(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const athleteId = String(raw.athleteId || '').trim();
+    const kind = String(raw.kind || 'coach').trim();
+    const title = String(raw.title || '').trim();
+    if (!athleteId) return null;
+    if (kind === 'coach' && !title) return null;
+
+    const unlockedRaw = String(raw.unlockedAt || '').slice(0, 10);
+    const unlockedAt = /^\d{4}-\d{2}-\d{2}$/.test(unlockedRaw) ? unlockedRaw : todayIsoDate();
+
+    return {
+      id: String(raw.id || '').trim() || `tr_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`,
+      athleteId,
+      athleteName: String(raw.athleteName || '').trim(),
+      kind, // 'coach' | 'goal_archive' | 'auto_history'
+      trophyKey: String(raw.trophyKey || '').trim(),
+      category: String(raw.category || (kind === 'coach' ? 'coach' : 'obiettivi')).trim(),
+      tier: String(raw.tier || (kind === 'coach' ? 'special' : 'gold')).trim(),
+      icon: String(raw.icon || (kind === 'coach' ? 'star' : 'trophy')).trim(),
+      title,
+      description: String(raw.description || '').trim(),
+      dedication: String(raw.dedication || '').trim(),
+      unlockedAt,
+      meta: raw.meta && typeof raw.meta === 'object' ? raw.meta : null,
+      author: String(raw.author || 'Coach').trim(),
+      updatedAt: String(raw.updatedAt || new Date().toISOString()),
+      _deleted: Boolean(raw._deleted)
+    };
+  }
+
+  function trophyIdentityKey(t) {
+    if (t.trophyKey) return `${t.athleteId}|${t.kind}|${t.trophyKey}`;
+    return `${t.athleteId}|${t.id}`;
+  }
+
+  function loadLocalTrophiesStorage() {
+    try {
+      const raw = localStorage.getItem(TROPHIES_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(parsed)) return [];
+      return parsed.map(sanitizeTrophyRecord).filter(Boolean);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveLocalTrophiesStorage(list) {
+    try {
+      localStorage.setItem(TROPHIES_STORAGE_KEY, JSON.stringify(list));
+    } catch (_) { }
+  }
+
+  function mergeTrophiesLists(baseList = [], overrideList = []) {
+    const map = new Map();
+    const put = (item) => {
+      const clean = sanitizeTrophyRecord(item);
+      if (!clean) return;
+      const key = trophyIdentityKey(clean);
+      const prev = map.get(key);
+      if (!prev || String(clean.updatedAt || '') >= String(prev.updatedAt || '')) {
+        map.set(key, clean);
+      }
+    };
+    for (const t of baseList) put(t);
+    for (const t of overrideList) put(t);
+    return Array.from(map.values());
+  }
+
+  function getActiveTrophiesList() {
+    return (state.trophies || []).filter((t) => t && !t._deleted);
+  }
+
+  async function persistTrophiesToLocalServer(allTrophies) {
+    if (!state.trophiesLocalApiAvailable) return;
+    try {
+      await fetch(TROPHIES_LOCAL_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(allTrophies)
+      });
+    } catch (err) {
+      console.warn('Salvataggio trofei su server locale PC non riuscito:', err);
+    }
+  }
+
+  async function syncTrophyToCloud(trophyObj, action = 'save') {
+    if (isLocalPcEnvironment() && !state.trophiesCloudReady) return;
+    const apiUrl = getAttendanceCloudUrl();
+    if (!apiUrl) return;
+    try {
+      await fetch(apiUrl, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'trophies',
+          action,
+          trophy: trophyObj,
+          timestamp: new Date().toISOString()
+        })
+      });
+    } catch (err) {
+      console.warn('Sync remoto trofeo non riuscito (salvato comunque in locale):', err);
+    }
+  }
+
+  async function fetchRemoteTrophies(force = false) {
+    const apiUrl = getAttendanceCloudUrl();
+    if (!apiUrl) return false;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+    const now = Date.now();
+    if (!force && state.trophiesLastMutationAt && now - state.trophiesLastMutationAt < 4000) return false;
+    if (!force && state.trophiesLastFetchAt && now - state.trophiesLastFetchAt < 15000) return false;
+
+    try {
+      const sep = apiUrl.includes('?') ? '&' : '?';
+      const resp = await fetch(`${apiUrl}${sep}type=trophies&ts=${Date.now()}`, {
+        method: 'GET',
+        cache: 'no-store'
+      });
+      if (!resp.ok) return false;
+      const data = await resp.json();
+      if (data && Array.isArray(data.trophies)) {
+        state.trophiesCloudReady = true;
+        state.trophiesLastFetchAt = Date.now();
+        const remote = data.trophies.map(sanitizeTrophyRecord).filter(Boolean);
+        state.trophies = remote;
+        saveLocalTrophiesStorage(remote);
+        if (state.trophiesLocalApiAvailable) {
+          persistTrophiesToLocalServer(remote);
+        }
+        if (state.activeDataset) {
+          renderAthletesView();
+          if (state.currentView === 'detail' && state.selectedAthleteId) {
+            renderAthleteDetail(state.selectedAthleteId);
+          }
+        }
+        return true;
+      }
+      return false;
+    } catch (err) {
+      console.warn('Trofei cloud non ancora disponibili (uso archivio locale PC):', err);
+      return false;
+    }
+  }
+
+  async function loadTrophiesData() {
+    let combined = mergeTrophiesLists(state.activeDataset?.trophies || [], loadLocalTrophiesStorage());
+
+    if (isLocalPcEnvironment()) {
+      try {
+        const resp = await fetch(TROPHIES_LOCAL_API_URL, { method: 'GET', cache: 'no-store' });
+        if (resp.ok) {
+          const payload = await resp.json();
+          if (payload && payload.available) {
+            state.trophiesLocalApiAvailable = true;
+            if (Array.isArray(payload.trophies)) {
+              combined = mergeTrophiesLists(payload.trophies, combined);
+            }
+          }
+        }
+      } catch (_) {
+        state.trophiesLocalApiAvailable = false;
+      }
+    }
+
+    state.trophies = combined;
+    saveLocalTrophiesStorage(combined);
+    if (state.trophiesLocalApiAvailable) {
+      persistTrophiesToLocalServer(combined);
+    }
+    fetchRemoteTrophies(false);
+  }
+
+  function upsertPersistedTrophy(trophyObj, syncCloud = true) {
+    const clean = sanitizeTrophyRecord(trophyObj);
+    if (!clean) return null;
+    const key = trophyIdentityKey(clean);
+    const next = (state.trophies || []).filter((t) => trophyIdentityKey(t) !== key && t.id !== clean.id);
+    next.push(clean);
+    state.trophies = next;
+    state.trophiesLastMutationAt = Date.now();
+    saveLocalTrophiesStorage(next);
+    persistTrophiesToLocalServer(next);
+    if (syncCloud) {
+      syncTrophyToCloud(clean, 'save');
+    }
+    return clean;
+  }
+
+  function archiveGoalIfAchieved(athlete, goal) {
+    if (!athlete || !goal) return;
+    // Usa solo risultati reali (non simulati) dal 01/01/2027 in poi
+    const realRes = (state.activeDataset?.results || []).filter((r) => r.athleteId === athlete.id);
+    const st = evaluateGoalStatus(goal, realRes);
+    if (!st.achieved || !st.firstHit || String(st.firstHit.date || '') < TROPHIES_EFFECTIVE_FROM) return;
+
+    const stroke = extractStrokeFromEvent(goal.event);
+    const tKey = `goal_hit:${normalizeTextKey(goal.event)}|${normalizeGoalPool(goal.pool)}|${goal.targetCs}`;
+    const already = getActiveTrophiesList().some(
+      (t) => t.athleteId === athlete.id && t.kind === 'goal_archive' && t.trophyKey === tKey
+    );
+    if (already) return;
+
+    upsertPersistedTrophy({
+      athleteId: athlete.id,
+      athleteName: athlete.name,
+      kind: 'goal_archive',
+      trophyKey: tKey,
+      category: 'obiettivi',
+      tier: 'emerald',
+      icon: 'target',
+      title: `${goal.event} (${goal.pool}) · ${goal.targetFormatted}`,
+      description: `Obiettivo centrato con ${st.firstHit.time}`,
+      unlockedAt: st.firstHit.date,
+      meta: {
+        event: goal.event,
+        pool: normalizeGoalPool(goal.pool),
+        targetCs: goal.targetCs,
+        targetFormatted: goal.targetFormatted,
+        stroke,
+        achievedTime: st.firstHit.time,
+        achievedMeet: st.firstHit.meet || ''
+      },
+      author: goal.author || 'Coach'
+    });
+  }
+
+  function computeAthleteTrophyAttendance(athlete, attendanceDataOverride = null) {
+    const ds = state.activeDataset;
+    const att = attendanceDataOverride || state.attendance;
+    const records = att?.records || {};
+    const cat = athlete.category || 'Altro';
+    const maxPerWeek = getWeeklyMaxForCategory(cat);
+
+    const catById = new Map((ds?.athletes || []).map((a) => [a.id, a.category || 'Altro']));
+    catById.set(athlete.id, cat);
+
+    const catWeekDates = new Map(); // weekKey -> Set(isoDate)
+    const athWeekDates = new Map(); // weekKey -> Set(isoDate)
+    const catMonthWeeks = new Map(); // YYYY-MM -> Map(weekKey -> Set(isoDate))
+    const athMonthDates = new Map(); // YYYY-MM -> Set(isoDate)
+    const athAllDates = [];
+
+    const allDates = Object.keys(records).sort();
+    for (const d of allDates) {
+      // Dal 01/01 al 06/01/2027 non ci sono allenamenti: il conteggio allenamenti parte dal 07/01/2027
+      if (!d || d < TROPHIES_TRAINING_START) continue;
+      const dayMap = records[d] || {};
+      const wk = getIsoWeekKey(d);
+      const mk = d.slice(0, 7);
+      if (!wk) continue;
+
+      let catHadSession = false;
+      for (const aId of Object.keys(dayMap)) {
+        if (catById.get(aId) === cat) {
+          catHadSession = true;
+          break;
+        }
+      }
+
+      if (catHadSession) {
+        if (!catWeekDates.has(wk)) catWeekDates.set(wk, new Set());
+        catWeekDates.get(wk).add(d);
+
+        if (!catMonthWeeks.has(mk)) catMonthWeeks.set(mk, new Map());
+        const mMap = catMonthWeeks.get(mk);
+        if (!mMap.has(wk)) mMap.set(wk, new Set());
+        mMap.get(wk).add(d);
+      }
+
+      if (dayMap[athlete.id]) {
+        athAllDates.push(d);
+        if (!athWeekDates.has(wk)) athWeekDates.set(wk, new Set());
+        athWeekDates.get(wk).add(d);
+        if (!athMonthDates.has(mk)) athMonthDates.set(mk, new Set());
+        athMonthDates.get(mk).add(d);
+      }
+    }
+
+    // Calcolo Serie Continua (settimane consecutive a target di gruppo)
+    const sortedWeeks = Array.from(catWeekDates.keys()).sort();
+    let curStreak = 0;
+    let maxStreak = 0;
+    const streakMilestoneDates = {}; // 2 -> isoDate, 4 -> isoDate, 8 -> isoDate
+
+    for (const wk of sortedWeeks) {
+      const catDates = catWeekDates.get(wk);
+      const expected = Math.min(catDates.size, maxPerWeek);
+      if (expected <= 0) continue;
+      const athDates = athWeekDates.get(wk);
+      const present = athDates ? athDates.size : 0;
+
+      if (present >= expected) {
+        curStreak += 1;
+        if (curStreak > maxStreak) maxStreak = curStreak;
+        const lastDateInWeek = Array.from(athDates).sort().pop();
+        for (const mTarget of [2, 4, 8]) {
+          if (curStreak >= mTarget && !streakMilestoneDates[mTarget]) {
+            streakMilestoneDates[mTarget] = lastDateInWeek;
+          }
+        }
+      } else {
+        curStreak = 0;
+      }
+    }
+
+    // Calcolo Mese Perfetto (100% presenze attese nel mese, almeno 3 settimane attive)
+    const perfectMonths = [];
+    let bestMonthPct = 0;
+    let bestMonthLabel = '';
+    const sortedMonths = Array.from(catMonthWeeks.keys()).sort();
+    for (const mk of sortedMonths) {
+      const mWeeks = catMonthWeeks.get(mk);
+      let monthExpected = 0;
+      let latestMonthDate = '';
+      for (const datesSet of mWeeks.values()) {
+        monthExpected += Math.min(datesSet.size, maxPerWeek);
+        for (const dt of datesSet) {
+          if (dt > latestMonthDate) latestMonthDate = dt;
+        }
+      }
+      const monthPresent = (athMonthDates.get(mk) || new Set()).size;
+      const pct = monthExpected > 0 ? Math.min(100, Math.round((monthPresent / monthExpected) * 100)) : 0;
+      if (pct > bestMonthPct) {
+        bestMonthPct = pct;
+        bestMonthLabel = mk;
+      }
+      if (mWeeks.size >= 3 && monthExpected > 0 && monthPresent >= monthExpected) {
+        perfectMonths.push({ month: mk, date: latestMonthDate, present: monthPresent, expected: monthExpected });
+      }
+    }
+
+    return {
+      totalSessions: athAllDates.length,
+      sessionDates: athAllDates,
+      maxWeeklyStreak: maxStreak,
+      currentWeeklyStreak: curStreak,
+      streakMilestoneDates,
+      perfectMonths,
+      bestMonthPct,
+      bestMonthLabel,
+      maxPerWeek
+    };
+  }
+
+  function buildPreview2027Overrides(athlete) {
+    const cat = athlete.category || 'Altro';
+    const maxW = getWeeklyMaxForCategory(cat);
+    const records = {};
+    // 4 settimane di gennaio (partendo dal 07/01/2027, saltando 01/01–06/01!) + 3 settimane di febbraio
+    const weekTemplates = [
+      ['2027-01-07', '2027-01-08', '2027-01-09'], // settimana Epifania: solo dal 07/01!
+      ['2027-01-11', '2027-01-13', '2027-01-14', '2027-01-15'],
+      ['2027-01-18', '2027-01-20', '2027-01-21', '2027-01-22'],
+      ['2027-01-25', '2027-01-27', '2027-01-28', '2027-01-29'],
+      ['2027-02-01', '2027-02-03', '2027-02-04', '2027-02-05'],
+      ['2027-02-08', '2027-02-10', '2027-02-11', '2027-02-12'],
+      ['2027-02-15', '2027-02-17', '2027-02-18', '2027-02-19']
+    ];
+    weekTemplates.forEach((days, idx) => {
+      const usedDays = days.slice(0, Math.min(days.length, Math.max(2, maxW)));
+      usedDays.forEach((d, dIdx) => {
+        if (!records[d]) records[d] = {};
+        // Prime 4 settimane tutte al 100% (sblocca Serie 2, Serie 4 e Mese Perfetto Gennaio!)
+        // Settimana 5 una assenza per mostrare serie in ripartenza
+        const present = idx < 4 || idx > 4 || dIdx === 0;
+        if (present) {
+          records[d][athlete.id] = { coach: 'Coach Luca', updatedAt: '2027-02-20T10:00:00Z' };
+        }
+      });
+    });
+
+    const previewGoals = [
+      { id: 'prev_g1', athleteId: athlete.id, athleteName: athlete.name, event: '50 m Rana', pool: '25m', targetCs: 4350, targetFormatted: "00'43.50", validFrom: '2027-01-01', author: 'Coach Luca' },
+      { id: 'prev_g2', athleteId: athlete.id, athleteName: athlete.name, event: '100 m Rana', pool: '25m', targetCs: 9500, targetFormatted: "01'35.00", validFrom: '2027-01-01', author: 'Coach Luca' },
+      { id: 'prev_g3', athleteId: athlete.id, athleteName: athlete.name, event: '100 m Misti', pool: '25m', targetCs: 9200, targetFormatted: "01'32.00", validFrom: '2027-01-01', author: 'Coach Luca' },
+      { id: 'prev_g4', athleteId: athlete.id, athleteName: athlete.name, event: '50 m Dorso', pool: '25m', targetCs: 3900, targetFormatted: "00'39.00", validFrom: '2027-01-01', author: 'Coach Luca' }
+    ];
+
+    const previewResults = [
+      { athleteId: athlete.id, date: '2027-01-17', meet: 'Trofeo Inverno 2027 (Anteprima)', event: '50 m Rana', pool: '25m', time: "00'43.10", timeCs: 4310, position: '2' },
+      { athleteId: athlete.id, date: '2027-01-17', meet: 'Trofeo Inverno 2027 (Anteprima)', event: '100 m Rana', pool: '25m', time: "01'34.40", timeCs: 9440, position: '4' },
+      { athleteId: athlete.id, date: '2027-02-14', meet: 'II Tappa UISP 2027 (Anteprima)', event: '100 m Misti', pool: '25m', time: "01'31.20", timeCs: 9120, position: '5' },
+      { athleteId: athlete.id, date: '2027-02-14', meet: 'II Tappa UISP 2027 (Anteprima)', event: '50 m Stile libero', pool: '25m', time: "00'34.10", timeCs: 3410, position: '6' },
+      { athleteId: athlete.id, date: '2027-02-14', meet: 'II Tappa UISP 2027 (Anteprima)', event: '50 m Dorso', pool: '25m', time: "00'39.80", timeCs: 3980, position: '7' }
+    ];
+
+    const previewRelays = [
+      { date: '2027-02-14', meet: 'II Tappa UISP 2027 (Anteprima)', event: 'Staffetta 4x50 m Stile libero', swimmerIds: [athlete.id], swimmers: [athlete.name] }
+    ];
+
+    return {
+      attendance: { version: 1, settings: state.attendance?.settings || {}, records },
+      goals: previewGoals,
+      results: previewResults,
+      relays: previewRelays
+    };
+  }
+
+  function evaluateAthleteTrophies(athlete, aRes, aRelays = [], previewMode = false) {
+    const usePreview = Boolean(previewMode && isLocalPcEnvironment());
+    const overrides = usePreview ? buildPreview2027Overrides(athlete) : null;
+
+    const effResults = usePreview ? [...aRes, ...overrides.results] : aRes;
+    const effRelays = usePreview ? [...aRelays, ...overrides.relays] : aRelays;
+    const activeGoals = usePreview ? overrides.goals : getGoalsForAthlete(athlete.id, athlete.name);
+
+    const persistedAll = getActiveTrophiesList().filter((t) => t.athleteId === athlete.id);
+    const persistedAutoMap = new Map(
+      persistedAll.filter((t) => t.kind === 'auto_history' && t.trophyKey).map((t) => [t.trophyKey, t])
+    );
+    const archivedGoals = persistedAll.filter(
+      (t) => t.kind === 'goal_archive' && String(t.unlockedAt || '') >= TROPHIES_EFFECTIVE_FROM
+    );
+    const coachAwards = persistedAll
+      .filter((t) => t.kind === 'coach')
+      .sort((a, b) => String(b.unlockedAt || '').localeCompare(String(a.unlockedAt || '')));
+
+    // 1) Presenze & Costanza (dal 07/01/2027, esclusa pausa 01/01–06/01)
+    const attMetrics = computeAthleteTrophyAttendance(athlete, usePreview ? overrides.attendance : null);
+
+    // 2) Obiettivi tempo raggiunti (dal 01/01/2027 + storico permanente)
+    const achievedGoalsMap = new Map(); // event|pool|targetCs -> { event, pool, targetCs, stroke, date }
+    for (const ag of archivedGoals) {
+      const m = ag.meta || {};
+      const ev = m.event || ag.title;
+      const pool = normalizeGoalPool(m.pool);
+      const tCs = Number(m.targetCs) || 0;
+      const stroke = m.stroke || extractStrokeFromEvent(ev);
+      const key = `${normalizeTextKey(ev)}|${pool}|${tCs || ag.trophyKey}`;
+      achievedGoalsMap.set(key, { event: ev, pool, targetCs: tCs, stroke, date: ag.unlockedAt });
+    }
+
+    let activeGoalsAchieved2027 = 0;
+    const activeByStroke = new Map(); // stroke -> { totalActive, achievedActive }
+    for (const g of activeGoals) {
+      const stroke = extractStrokeFromEvent(g.event);
+      const st = evaluateGoalStatus(g, effResults);
+      const hitIn2027 = Boolean(st.achieved && st.firstHit && String(st.firstHit.date || '') >= TROPHIES_EFFECTIVE_FROM);
+      if (hitIn2027) {
+        activeGoalsAchieved2027 += 1;
+        const key = `${normalizeTextKey(g.event)}|${normalizeGoalPool(g.pool)}|${g.targetCs}`;
+        if (!achievedGoalsMap.has(key)) {
+          achievedGoalsMap.set(key, {
+            event: g.event,
+            pool: normalizeGoalPool(g.pool),
+            targetCs: g.targetCs,
+            stroke,
+            date: st.firstHit.date
+          });
+        }
+      }
+      if (stroke) {
+        if (!activeByStroke.has(stroke)) activeByStroke.set(stroke, { totalActive: 0, achievedActive: 0 });
+        const entry = activeByStroke.get(stroke);
+        entry.totalActive += 1;
+        if (hitIn2027) entry.achievedActive += 1;
+      }
+    }
+
+    const achievedGoalsList = Array.from(achievedGoalsMap.values()).sort((a, b) =>
+      String(a.date || '').localeCompare(String(b.date || ''))
+    );
+    const achievedByStroke = new Map();
+    for (const ag of achievedGoalsList) {
+      if (!ag.stroke) continue;
+      if (!achievedByStroke.has(ag.stroke)) achievedByStroke.set(ag.stroke, []);
+      achievedByStroke.get(ag.stroke).push(ag);
+    }
+
+    // Maestro di Stile: almeno 2 obiettivi conseguiti in quello stile E tutti quelli attivi nello stile centrati
+    const masteredStrokes = [];
+    let bestStrokeProgress = { stroke: '', current: 0, target: 2 };
+    const allStrokesChecked = new Set([...achievedByStroke.keys(), ...activeByStroke.keys()]);
+    for (const stroke of allStrokesChecked) {
+      const hitList = achievedByStroke.get(stroke) || [];
+      const act = activeByStroke.get(stroke) || { totalActive: 0, achievedActive: 0 };
+      const allActiveHit = act.totalActive === 0 || act.achievedActive >= act.totalActive;
+      const needed = Math.max(2, act.totalActive);
+      if (hitList.length >= 2 && allActiveHit) {
+        const latestDate = hitList.map((x) => x.date).sort().pop() || TROPHIES_EFFECTIVE_FROM;
+        masteredStrokes.push({ stroke, count: hitList.length, date: latestDate });
+      } else if (hitList.length > bestStrokeProgress.current) {
+        bestStrokeProgress = { stroke, current: hitList.length, target: needed };
+      }
+    }
+
+    // 3) Gare, PB, Stili & Staffette dal 01/01/2027
+    const sortedValidRes = (effResults || [])
+      .filter((r) => Number.isFinite(r.timeCs) && r.timeCs > 0 && r.date)
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+
+    const bestBeforeByEvPool = new Map();
+    const races2027 = [];
+    const pbDates2027 = [];
+    const pbCountByDay2027 = new Map();
+    const baseStrokes2027 = new Set();
+    const podiumDates2027 = [];
+
+    for (const r of sortedValidRes) {
+      const evPoolKey = `${normalizeTextKey(r.event)}|${normalizeGoalPool(r.pool)}`;
+      const prevBest = bestBeforeByEvPool.has(evPoolKey) ? bestBeforeByEvPool.get(evPoolKey) : null;
+      const isNewPb = prevBest === null || r.timeCs < prevBest;
+      if (isNewPb) {
+        bestBeforeByEvPool.set(evPoolKey, r.timeCs);
+      }
+
+      if (String(r.date) >= TROPHIES_EFFECTIVE_FROM) {
+        races2027.push(r);
+        if (isNewPb) {
+          pbDates2027.push(r.date);
+          pbCountByDay2027.set(r.date, (pbCountByDay2027.get(r.date) || 0) + 1);
+        }
+        const st = extractStrokeFromEvent(r.event);
+        if (st && st !== 'Misti') {
+          baseStrokes2027.add(st);
+        }
+        const posNum = parseInt(String(r.position || '').replace(/[^\d]/g, ''), 10);
+        if (Number.isFinite(posNum) && posNum >= 1 && posNum <= 3) {
+          podiumDates2027.push(r.date);
+        }
+      }
+    }
+
+    let maxPbsSameDay = 0;
+    let doublePbDate = '';
+    for (const [dt, cnt] of pbCountByDay2027.entries()) {
+      if (cnt > maxPbsSameDay) maxPbsSameDay = cnt;
+      if (cnt >= 2 && !doublePbDate) doublePbDate = dt;
+    }
+
+    const relays2027 = (effRelays || [])
+      .filter((rel) => String(rel.date || '') >= TROPHIES_EFFECTIVE_FROM)
+      .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+
+    const makeAuto = ({ key, category, tier, icon, title, description, current, target, unitLabel, unlockedNow, unlockedDate, extraStrokes = null }) => {
+      const savedHist = !usePreview ? persistedAutoMap.get(key) : null;
+      const unlocked = Boolean(unlockedNow || savedHist);
+      const finalDate = savedHist?.unlockedAt || unlockedDate || '';
+      const pct = unlocked ? 100 : (target > 0 ? Math.min(99, Math.round((Math.min(current, target) / target) * 100)) : 0);
+      return {
+        id: savedHist?.id || key,
+        trophyKey: key,
+        kind: 'auto',
+        category,
+        tier,
+        icon,
+        title,
+        description,
+        unlocked,
+        unlockedAt: finalDate,
+        current: Math.min(current, target),
+        target,
+        pct,
+        progressLabel: unitLabel || `${Math.min(current, target)} / ${target}`,
+        extraStrokes,
+        newlyUnlocked: Boolean(unlockedNow && !savedHist && !usePreview)
+      };
+    };
+
+    const autoTrophies = [
+      // PRESENZE
+      makeAuto({
+        key: 'auto:att_10',
+        category: 'presenze',
+        tier: 'bronze',
+        icon: 'wave',
+        title: 'Prima Decina',
+        description: '10 allenamenti completati dal 07/01/2027',
+        current: attMetrics.totalSessions,
+        target: 10,
+        unitLabel: `${Math.min(attMetrics.totalSessions, 10)} / 10 all.`,
+        unlockedNow: attMetrics.totalSessions >= 10,
+        unlockedDate: attMetrics.sessionDates[9] || ''
+      }),
+      makeAuto({
+        key: 'auto:att_25',
+        category: 'presenze',
+        tier: 'silver',
+        icon: 'wave',
+        title: 'Presenza Fissa',
+        description: '25 allenamenti completati dal 07/01/2027',
+        current: attMetrics.totalSessions,
+        target: 25,
+        unitLabel: `${Math.min(attMetrics.totalSessions, 25)} / 25 all.`,
+        unlockedNow: attMetrics.totalSessions >= 25,
+        unlockedDate: attMetrics.sessionDates[24] || ''
+      }),
+      makeAuto({
+        key: 'auto:att_50',
+        category: 'presenze',
+        tier: 'gold',
+        icon: 'wave',
+        title: 'Instancabile',
+        description: '50 allenamenti completati dal 07/01/2027',
+        current: attMetrics.totalSessions,
+        target: 50,
+        unitLabel: `${Math.min(attMetrics.totalSessions, 50)} / 50 all.`,
+        unlockedNow: attMetrics.totalSessions >= 50,
+        unlockedDate: attMetrics.sessionDates[49] || ''
+      }),
+      makeAuto({
+        key: 'auto:att_100',
+        category: 'presenze',
+        tier: 'emerald',
+        icon: 'crown',
+        title: 'Centurione della Vasca',
+        description: '100 allenamenti completati dal 07/01/2027',
+        current: attMetrics.totalSessions,
+        target: 100,
+        unitLabel: `${Math.min(attMetrics.totalSessions, 100)} / 100 all.`,
+        unlockedNow: attMetrics.totalSessions >= 100,
+        unlockedDate: attMetrics.sessionDates[99] || ''
+      }),
+
+      // COSTANZA
+      makeAuto({
+        key: 'auto:streak_2',
+        category: 'costanza',
+        tier: 'bronze',
+        icon: 'flame',
+        title: 'Serie Continua · 2 Sett.',
+        description: `2 settimane di fila a target gruppo (${attMetrics.maxPerWeek}/sett)`,
+        current: attMetrics.maxWeeklyStreak,
+        target: 2,
+        unitLabel: `${Math.min(attMetrics.maxWeeklyStreak, 2)} / 2 sett.`,
+        unlockedNow: attMetrics.maxWeeklyStreak >= 2,
+        unlockedDate: attMetrics.streakMilestoneDates[2] || ''
+      }),
+      makeAuto({
+        key: 'auto:streak_4',
+        category: 'costanza',
+        tier: 'silver',
+        icon: 'flame',
+        title: 'Serie Continua · 4 Sett.',
+        description: `4 settimane di fila a target gruppo (${attMetrics.maxPerWeek}/sett)`,
+        current: attMetrics.maxWeeklyStreak,
+        target: 4,
+        unitLabel: `${Math.min(attMetrics.maxWeeklyStreak, 4)} / 4 sett.`,
+        unlockedNow: attMetrics.maxWeeklyStreak >= 4,
+        unlockedDate: attMetrics.streakMilestoneDates[4] || ''
+      }),
+      makeAuto({
+        key: 'auto:streak_8',
+        category: 'costanza',
+        tier: 'gold',
+        icon: 'flame',
+        title: 'Serie Continua · 8 Sett.',
+        description: `8 settimane di fila a target gruppo (${attMetrics.maxPerWeek}/sett)`,
+        current: attMetrics.maxWeeklyStreak,
+        target: 8,
+        unitLabel: `${Math.min(attMetrics.maxWeeklyStreak, 8)} / 8 sett.`,
+        unlockedNow: attMetrics.maxWeeklyStreak >= 8,
+        unlockedDate: attMetrics.streakMilestoneDates[8] || ''
+      }),
+      makeAuto({
+        key: 'auto:perfect_month',
+        category: 'costanza',
+        tier: 'emerald',
+        icon: 'crown',
+        title: 'Mese Perfetto',
+        description: '100% presenze attese in un mese (pausa 01–06/01 esclusa)',
+        current: attMetrics.perfectMonths.length > 0 ? 100 : attMetrics.bestMonthPct,
+        target: 100,
+        unitLabel: attMetrics.perfectMonths.length > 0 ? '100% raggiunto' : `Migliore: ${attMetrics.bestMonthPct}%`,
+        unlockedNow: attMetrics.perfectMonths.length > 0,
+        unlockedDate: attMetrics.perfectMonths[0]?.date || ''
+      }),
+
+      // OBIETTIVI TEMPO
+      makeAuto({
+        key: 'auto:goals_1',
+        category: 'obiettivi',
+        tier: 'bronze',
+        icon: 'target',
+        title: 'Primo Bersaglio',
+        description: '1° obiettivo tempo centrato dal 01/01/2027',
+        current: achievedGoalsList.length,
+        target: 1,
+        unitLabel: `${Math.min(achievedGoalsList.length, 1)} / 1 ob.`,
+        unlockedNow: achievedGoalsList.length >= 1,
+        unlockedDate: achievedGoalsList[0]?.date || ''
+      }),
+      makeAuto({
+        key: 'auto:goals_3',
+        category: 'obiettivi',
+        tier: 'silver',
+        icon: 'target',
+        title: 'Sotto Crono',
+        description: '3 obiettivi tempo centrati (storico permanente)',
+        current: achievedGoalsList.length,
+        target: 3,
+        unitLabel: `${Math.min(achievedGoalsList.length, 3)} / 3 ob.`,
+        unlockedNow: achievedGoalsList.length >= 3,
+        unlockedDate: achievedGoalsList[2]?.date || ''
+      }),
+      makeAuto({
+        key: 'auto:goals_5',
+        category: 'obiettivi',
+        tier: 'gold',
+        icon: 'target',
+        title: 'Cecchino del Crono',
+        description: '5 obiettivi tempo centrati (storico permanente)',
+        current: achievedGoalsList.length,
+        target: 5,
+        unitLabel: `${Math.min(achievedGoalsList.length, 5)} / 5 ob.`,
+        unlockedNow: achievedGoalsList.length >= 5,
+        unlockedDate: achievedGoalsList[4]?.date || ''
+      }),
+      makeAuto({
+        key: 'auto:goals_10',
+        category: 'obiettivi',
+        tier: 'emerald',
+        icon: 'crown',
+        title: 'Fuoriclasse degli Obiettivi',
+        description: '10 obiettivi tempo centrati (storico permanente)',
+        current: achievedGoalsList.length,
+        target: 10,
+        unitLabel: `${Math.min(achievedGoalsList.length, 10)} / 10 ob.`,
+        unlockedNow: achievedGoalsList.length >= 10,
+        unlockedDate: achievedGoalsList[9]?.date || ''
+      }),
+      makeAuto({
+        key: 'auto:style_master',
+        category: 'obiettivi',
+        tier: 'gold',
+        icon: 'medal',
+        title: 'Maestro di Stile',
+        description: 'Tutti gli obiettivi di uno stile centrati (min. 2 nello stile)',
+        current: masteredStrokes.length > 0 ? 2 : bestStrokeProgress.current,
+        target: masteredStrokes.length > 0 ? 2 : bestStrokeProgress.target,
+        unitLabel: masteredStrokes.length > 0
+          ? `${masteredStrokes.length} stil${masteredStrokes.length === 1 ? 'e' : 'i'}`
+          : (bestStrokeProgress.stroke ? `${bestStrokeProgress.current}/${bestStrokeProgress.target} ${bestStrokeProgress.stroke}` : '0 / 2 stesso stile'),
+        unlockedNow: masteredStrokes.length > 0,
+        unlockedDate: masteredStrokes[0]?.date || '',
+        extraStrokes: masteredStrokes.map((m) => m.stroke)
+      }),
+      makeAuto({
+        key: 'auto:goals_en_plein',
+        category: 'obiettivi',
+        tier: 'emerald',
+        icon: 'trophy',
+        title: 'En Plein Obiettivi',
+        description: 'Tutti gli obiettivi attivi centrati (almeno 2 fissati)',
+        current: activeGoalsAchieved2027,
+        target: Math.max(2, activeGoals.length),
+        unitLabel: `${activeGoalsAchieved2027} / ${Math.max(2, activeGoals.length)} ob.`,
+        unlockedNow: activeGoals.length >= 2 && activeGoalsAchieved2027 >= activeGoals.length,
+        unlockedDate: achievedGoalsList[achievedGoalsList.length - 1]?.date || ''
+      }),
+
+      // GARE & PB
+      makeAuto({
+        key: 'auto:race_1',
+        category: 'gare',
+        tier: 'bronze',
+        icon: 'trophy',
+        title: 'In Gara 2027',
+        description: 'Prima gara ufficiale disputata dal 01/01/2027',
+        current: races2027.length,
+        target: 1,
+        unitLabel: `${Math.min(races2027.length, 1)} / 1 gara`,
+        unlockedNow: races2027.length >= 1,
+        unlockedDate: races2027[0]?.date || ''
+      }),
+      makeAuto({
+        key: 'auto:pb_3',
+        category: 'gare',
+        tier: 'silver',
+        icon: 'medal',
+        title: 'Cacciatore di PB',
+        description: '3 Personal Best stabiliti dal 01/01/2027',
+        current: pbDates2027.length,
+        target: 3,
+        unitLabel: `${Math.min(pbDates2027.length, 3)} / 3 PB`,
+        unlockedNow: pbDates2027.length >= 3,
+        unlockedDate: pbDates2027[2] || ''
+      }),
+      makeAuto({
+        key: 'auto:pb_double',
+        category: 'gare',
+        tier: 'gold',
+        icon: 'star',
+        title: 'Doppietta PB',
+        description: '2 Personal Best nella stessa giornata di gara',
+        current: maxPbsSameDay,
+        target: 2,
+        unitLabel: `${Math.min(maxPbsSameDay, 2)} / 2 PB in 1 giorno`,
+        unlockedNow: maxPbsSameDay >= 2,
+        unlockedDate: doublePbDate
+      }),
+      makeAuto({
+        key: 'auto:all_4_strokes',
+        category: 'gare',
+        tier: 'gold',
+        icon: 'wave',
+        title: 'Nuotatore Completo',
+        description: 'Gareggiato in tutti e 4 gli stili dal 01/01/2027',
+        current: baseStrokes2027.size,
+        target: 4,
+        unitLabel: `${baseStrokes2027.size} / 4 stili`,
+        unlockedNow: baseStrokes2027.size >= 4,
+        unlockedDate: races2027[races2027.length - 1]?.date || ''
+      }),
+      makeAuto({
+        key: 'auto:podium_1',
+        category: 'gare',
+        tier: 'gold',
+        icon: 'trophy',
+        title: 'Sul Podio',
+        description: 'Piazzamento tra i primi 3 in una gara dal 01/01/2027',
+        current: podiumDates2027.length,
+        target: 1,
+        unitLabel: `${Math.min(podiumDates2027.length, 1)} / 1 podio`,
+        unlockedNow: podiumDates2027.length >= 1,
+        unlockedDate: podiumDates2027[0] || ''
+      }),
+
+      // SQUADRA
+      makeAuto({
+        key: 'auto:relay_1',
+        category: 'squadra',
+        tier: 'bronze',
+        icon: 'team',
+        title: 'Spirito Staffetta',
+        description: 'Prima staffetta di squadra dal 01/01/2027',
+        current: relays2027.length,
+        target: 1,
+        unitLabel: `${Math.min(relays2027.length, 1)} / 1 staff.`,
+        unlockedNow: relays2027.length >= 1,
+        unlockedDate: relays2027[0]?.date || ''
+      }),
+      makeAuto({
+        key: 'auto:relay_3',
+        category: 'squadra',
+        tier: 'silver',
+        icon: 'team',
+        title: 'Pilastro Staffetta',
+        description: '3 staffette disputate con la squadra dal 01/01/2027',
+        current: relays2027.length,
+        target: 3,
+        unitLabel: `${Math.min(relays2027.length, 3)} / 3 staff.`,
+        unlockedNow: relays2027.length >= 3,
+        unlockedDate: relays2027[2]?.date || ''
+      })
+    ];
+
+    // Salvataggio automatico nello storico permanente (solo dati reali e solo quando il Coach è attivo)
+    const hasSimulatedForAthlete = (state.simulatedRaces || []).some((r) => r.athleteId === athlete.id);
+    if (!usePreview && !hasSimulatedForAthlete && state.isCoach) {
+      for (const tr of autoTrophies) {
+        if (tr.newlyUnlocked) {
+          upsertPersistedTrophy({
+            athleteId: athlete.id,
+            athleteName: athlete.name,
+            kind: 'auto_history',
+            trophyKey: tr.trophyKey,
+            category: tr.category,
+            tier: tr.tier,
+            icon: tr.icon,
+            title: tr.title,
+            description: tr.description,
+            unlockedAt: tr.unlockedAt || todayIsoDate(),
+            author: 'Sistema'
+          });
+        }
+      }
+      for (const g of activeGoals) {
+        archiveGoalIfAchieved(athlete, g);
+      }
+    }
+
+    const coachCards = coachAwards.map((c) => ({
+      id: c.id,
+      trophyKey: c.trophyKey,
+      kind: 'coach',
+      category: 'coach',
+      tier: 'special',
+      icon: c.icon || 'star',
+      title: c.title,
+      description: c.description || 'Riconoscimento speciale dello staff tecnico',
+      dedication: c.dedication || '',
+      author: c.author || 'Coach',
+      unlocked: true,
+      unlockedAt: c.unlockedAt,
+      current: 1,
+      target: 1,
+      pct: 100
+    }));
+
+    return {
+      autoTrophies,
+      coachCards,
+      allCards: [...coachCards, ...autoTrophies],
+      unlockedCount: coachCards.length + autoTrophies.filter((t) => t.unlocked).length,
+      totalAutoCount: autoTrophies.length
+    };
+  }
+
+  function tierLabelIt(tier) {
+    if (tier === 'bronze') return 'Bronzo';
+    if (tier === 'silver') return 'Argento';
+    if (tier === 'gold') return 'Oro';
+    if (tier === 'emerald') return 'Smeraldo';
+    if (tier === 'special') return 'Premio Coach';
+    return 'Trofeo';
+  }
+
+  function renderAthleteTrophiesBox(athlete, aRes, aRelays = []) {
+    if (!els.athleteTrophiesCard || !els.athleteTrophiesGrid) return;
+    const isPreview = Boolean(state.trophiesPreview2027 && isLocalPcEnvironment());
+    const data = evaluateAthleteTrophies(athlete, aRes, aRelays, isPreview);
+
+    if (els.athleteTrophiesCounter) {
+      const totalShown = data.totalAutoCount + data.coachCards.length;
+      els.athleteTrophiesCounter.textContent = `${data.unlockedCount} / ${totalShown} sbloccati`;
+      els.athleteTrophiesCounter.classList.toggle('has-unlocked', data.unlockedCount > 0);
+    }
+
+    if (els.athleteTrophiesSubtitle) {
+      const storageLabel = state.isCoach
+        ? (state.trophiesCloudReady ? ' · Sync Cloud attivo' : (state.trophiesLocalApiAvailable ? ' · Archivio locale PC' : ' · Salvati in locale'))
+        : ' · Sola lettura';
+      els.athleteTrophiesSubtitle.textContent = `Attiva dal 01/01/2027 (allenamenti dal 07/01/2027, pausa 01–06/01 esclusa)${storageLabel}`;
+    }
+
+    if (els.athleteTrophiesActions) {
+      els.athleteTrophiesActions.classList.toggle('hidden', !state.isCoach);
+    }
+    if (els.previewTrophiesBtn) {
+      const showPrevBtn = Boolean(state.isCoach && isLocalPcEnvironment());
+      els.previewTrophiesBtn.classList.toggle('hidden', !showPrevBtn);
+      els.previewTrophiesBtn.textContent = isPreview ? '✕ Chiudi anteprima 2027' : '🧪 Anteprima dati 2027';
+    }
+    if (els.athleteTrophiesPreviewBanner) {
+      if (isPreview) {
+        els.athleteTrophiesPreviewBanner.classList.remove('hidden');
+        els.athleteTrophiesPreviewBanner.innerHTML = `
+          <span>🧪 <strong>Anteprima Test 2027 attiva (solo PC):</strong> stai vedendo trofei sbloccati e barre di avanzamento simulati in memoria per ${escapeHtml(athlete.name)}. Nessun dato reale viene modificato.</span>
+          <button type="button" id="disable-trophies-preview-inline" class="btn btn-xs btn-outline">Disattiva anteprima</button>
+        `;
+        els.athleteTrophiesPreviewBanner.querySelector('#disable-trophies-preview-inline')?.addEventListener('click', () => {
+          state.trophiesPreview2027 = false;
+          renderAthleteDetail(athlete.id);
+        });
+      } else {
+        els.athleteTrophiesPreviewBanner.classList.add('hidden');
+        els.athleteTrophiesPreviewBanner.innerHTML = '';
+      }
+    }
+
+    if (els.athleteTrophiesFilters) {
+      els.athleteTrophiesFilters.querySelectorAll('.trophy-filter-pill').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.trophyFilter === state.trophyFilter);
+      });
+    }
+
+    const categoryDefs = [
+      { key: 'presenze', label: '🏊 Presenze Allenamenti' },
+      { key: 'costanza', label: '🔥 Costanza & Serie Continua' },
+      { key: 'obiettivi', label: '🎯 Obiettivi Tempo' },
+      { key: 'gare', label: '⚡ Gare & Personal Best' },
+      { key: 'squadra', label: '🤝 Squadra & Staffette' },
+      { key: 'coach', label: '⭐ Premi Speciali del Coach' }
+    ];
+
+    const renderSingleTrophyCard = (t) => {
+      const iconSvg = TROPHY_ICONS_SVG[t.icon] || TROPHY_ICONS_SVG.trophy;
+      const statusCls = t.unlocked ? 'unlocked' : 'locked';
+      const strokesHtml = t.extraStrokes && t.extraStrokes.length > 0
+        ? `<div class="trophy-strokes-chips">${t.extraStrokes.map((st) => `<span class="trophy-stroke-chip">✓ ${escapeHtml(st)}</span>`).join('')}</div>`
+        : '';
+      const dedicationHtml = t.dedication
+        ? `<div class="trophy-dedication">“${escapeHtml(t.dedication)}”</div>`
+        : '';
+
+      let footerHtml = '';
+      if (t.unlocked) {
+        const coachActions = t.kind === 'coach' && state.isCoach
+          ? `
+            <div class="trophy-coach-actions">
+              <button type="button" class="btn btn-xs btn-outline edit-coach-trophy-btn" data-trophy-id="${escapeHtml(t.id)}" title="Modifica trofeo">✏️</button>
+              <button type="button" class="btn btn-xs btn-ghost delete-coach-trophy-btn" data-trophy-id="${escapeHtml(t.id)}" title="Elimina trofeo">🗑️</button>
+            </div>
+          `
+          : '';
+        const dateLabel = t.unlockedAt ? `il ${formatDateIt(t.unlockedAt)}` : 'Conquistato';
+        const authorNote = t.kind === 'coach' ? ` · ${t.author || 'Coach'}` : '';
+        footerHtml = `
+          <div class="trophy-unlocked-footer">
+            <span class="trophy-unlocked-badge">✓ ${escapeHtml(dateLabel)}${escapeHtml(authorNote)}</span>
+            ${coachActions}
+          </div>
+        `;
+      } else {
+        footerHtml = `
+          <div class="trophy-progress-wrap">
+            <div class="trophy-progress-top">
+              <span>${escapeHtml(t.progressLabel || `${t.current} / ${t.target}`)}</span>
+              <span>${t.pct}%</span>
+            </div>
+            <div class="trophy-progress-track">
+              <div class="trophy-progress-fill" style="width: ${t.pct}%;"></div>
+            </div>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="trophy-card ${statusCls} tier-${escapeHtml(t.tier)}">
+          ${!t.unlocked ? '<span class="trophy-lock-overlay" title="Trofeo da sbloccare">🔒</span>' : ''}
+          <div class="trophy-card-top">
+            <div class="trophy-emblem">${iconSvg}</div>
+            <div class="trophy-head-text">
+              <span class="trophy-tier-tag">${escapeHtml(tierLabelIt(t.tier))}</span>
+              <div class="trophy-title">${escapeHtml(t.title)}</div>
+              <div class="trophy-desc">${escapeHtml(t.description)}</div>
+            </div>
+          </div>
+          ${strokesHtml}
+          ${dedicationHtml}
+          ${footerHtml}
+        </div>
+      `;
+    };
+
+    // Mantieni ogni categoria rigorosamente separata e nell'ordine naturale di progressione (senza mischiare i trofei sbloccati)
+    const sectionsHtml = [];
+    for (const def of categoryDefs) {
+      if (
+        state.trophyFilter !== 'all' &&
+        state.trophyFilter !== 'unlocked' &&
+        state.trophyFilter !== 'locked' &&
+        state.trophyFilter !== def.key
+      ) {
+        continue;
+      }
+
+      const fullCatCards = data.allCards.filter((c) => c.category === def.key);
+      let visibleCards = fullCatCards;
+      if (state.trophyFilter === 'unlocked') {
+        visibleCards = fullCatCards.filter((c) => c.unlocked);
+      } else if (state.trophyFilter === 'locked') {
+        visibleCards = fullCatCards.filter((c) => !c.unlocked);
+      }
+
+      // Sezione Premi Coach: in vista "Tutti" mostrala solo se esistono premi (o se il filtro è proprio "coach")
+      if (def.key === 'coach' && visibleCards.length === 0 && state.trophyFilter !== 'coach') {
+        continue;
+      }
+      if (visibleCards.length === 0 && state.trophyFilter !== def.key) {
+        continue;
+      }
+
+      const unlockedInCat = fullCatCards.filter((c) => c.unlocked).length;
+      const totalInCat = fullCatCards.length;
+      const countCls = totalInCat > 0 && unlockedInCat === totalInCat
+        ? 'all-unlocked'
+        : (unlockedInCat > 0 ? 'has-unlocked' : '');
+      const countTxt = def.key === 'coach'
+        ? `${unlockedInCat} assegnat${unlockedInCat === 1 ? 'o' : 'i'}`
+        : `${unlockedInCat} / ${totalInCat}`;
+
+      const bodyHtml = visibleCards.length > 0
+        ? `<div class="trophies-grid">${visibleCards.map(renderSingleTrophyCard).join('')}</div>`
+        : `<div class="goals-empty">${
+            def.key === 'coach'
+              ? (state.isCoach
+                ? 'Nessun trofeo speciale del Coach ancora assegnato. Clicca <strong>⭐ + Assegna Trofeo Coach</strong> per crearne uno!'
+                : 'Nessun premio speciale del Coach ancora assegnato.')
+              : 'Nessun trofeo in questa categoria.'
+          }</div>`;
+
+      sectionsHtml.push(`
+        <section class="trophy-category-group">
+          <div class="trophy-category-heading">
+            <div class="trophy-category-title">${escapeHtml(def.label)}</div>
+            <span class="trophy-category-count ${countCls}">${escapeHtml(countTxt)}</span>
+          </div>
+          ${bodyHtml}
+        </section>
+      `);
+    }
+
+    if (sectionsHtml.length === 0) {
+      const emptyMsg = state.trophyFilter === 'unlocked'
+        ? 'Nessun trofeo ancora sbloccato (i conteggi automatici partono dal 01/01/2027).'
+        : 'Nessun trofeo da mostrare per questo filtro.';
+      els.athleteTrophiesGrid.innerHTML = `<div class="goals-empty">${emptyMsg}</div>`;
+      return;
+    }
+
+    els.athleteTrophiesGrid.innerHTML = sectionsHtml.join('');
+  }
+
+  function applyCoachTrophyPreset(presetKey) {
+    const preset = COACH_TROPHY_PRESETS[presetKey];
+    if (!preset) return;
+    if (els.coachTrophyTitle) els.coachTrophyTitle.value = preset.title;
+    if (els.coachTrophyDesc) els.coachTrophyDesc.value = preset.desc;
+    if (els.coachTrophyIcon) els.coachTrophyIcon.value = preset.icon;
+  }
+
+  function openCoachTrophyModal(athlete, existingTrophy = null) {
+    if (!state.isCoach || !athlete || !els.coachTrophyModal) return;
+    state.editingCoachTrophyContext = { athlete, existingTrophy };
+
+    els.coachTrophyModalTitle.textContent = existingTrophy
+      ? '✏️ Modifica Trofeo Speciale Coach'
+      : '⭐ Assegna Trofeo Speciale Coach';
+
+    els.coachTrophyAthleteSummary.innerHTML = `
+      <div class="summary-title">${escapeHtml(athlete.name)}</div>
+      <div class="summary-sub">
+        <span>🏊 ${escapeHtml(athlete.category || 'Atleta')}</span>
+        ${athlete.birthYear ? `<span>Anno ${escapeHtml(athlete.birthYear)}</span>` : ''}
+      </div>
+    `;
+
+    if (existingTrophy) {
+      els.coachTrophyPreset.value = 'custom';
+      els.coachTrophyTitle.value = existingTrophy.title || '';
+      els.coachTrophyDesc.value = existingTrophy.description || '';
+      els.coachTrophyIcon.value = existingTrophy.icon || 'star';
+      els.coachTrophyDate.value = existingTrophy.unlockedAt || todayIsoDate();
+      els.coachTrophyDedication.value = existingTrophy.dedication || '';
+      els.deleteCoachTrophyBtn.classList.remove('hidden');
+      els.saveCoachTrophyBtn.textContent = 'Aggiorna Trofeo';
+    } else {
+      els.coachTrophyPreset.value = 'impegno';
+      applyCoachTrophyPreset('impegno');
+      els.coachTrophyDate.value = todayIsoDate();
+      els.coachTrophyDedication.value = '';
+      els.deleteCoachTrophyBtn.classList.add('hidden');
+      els.saveCoachTrophyBtn.textContent = 'Assegna Trofeo';
+    }
+
+    els.coachTrophyModalStatus.className = 'alert hidden';
+    els.coachTrophyModal.classList.remove('hidden');
+    setTimeout(() => els.coachTrophyTitle.focus(), 50);
+  }
+
+  function closeCoachTrophyModal() {
+    els.coachTrophyModal?.classList.add('hidden');
+    state.editingCoachTrophyContext = null;
+  }
+
+  function saveCurrentCoachTrophy() {
+    if (!state.isCoach || !state.editingCoachTrophyContext) return;
+    const { athlete, existingTrophy } = state.editingCoachTrophyContext;
+
+    const title = els.coachTrophyTitle.value.trim();
+    const description = els.coachTrophyDesc.value.trim() || 'Riconoscimento speciale dello staff tecnico';
+    const icon = els.coachTrophyIcon.value || 'star';
+    const unlockedAt = String(els.coachTrophyDate.value || todayIsoDate()).slice(0, 10);
+    const dedication = els.coachTrophyDedication.value.trim();
+    const author = state.coachProfile?.displayName || localStorage.getItem(COACH_AUTHOR_KEY) || 'Coach';
+
+    if (!title) {
+      els.coachTrophyModalStatus.textContent = 'Inserisci un titolo per il trofeo.';
+      els.coachTrophyModalStatus.className = 'alert alert-error';
+      els.coachTrophyTitle.focus();
+      return;
+    }
+
+    const id = existingTrophy?.id || `tr_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
+    upsertPersistedTrophy({
+      id,
+      athleteId: athlete.id,
+      athleteName: athlete.name,
+      kind: 'coach',
+      trophyKey: existingTrophy?.trophyKey || `coach:${id}`,
+      category: 'coach',
+      tier: 'special',
+      icon,
+      title,
+      description,
+      dedication,
+      unlockedAt,
+      author,
+      updatedAt: new Date().toISOString()
+    });
+
+    closeCoachTrophyModal();
+    renderAthletesView();
+    if (state.selectedAthleteId) {
+      renderAthleteDetail(state.selectedAthleteId);
+    }
+  }
+
+  function deleteCoachTrophyById(trophyId) {
+    if (!state.isCoach || !trophyId) return;
+    const target = getActiveTrophiesList().find((t) => t.id === trophyId && t.kind === 'coach');
+    if (!target) return;
+    if (!confirm(`Eliminare il trofeo "${target.title}"?`)) return;
+
+    const tombstone = { ...target, _deleted: true, updatedAt: new Date().toISOString() };
+    const next = (state.trophies || []).filter((t) => t.id !== trophyId);
+    next.push(tombstone);
+    state.trophies = next;
+    state.trophiesLastMutationAt = Date.now();
+    saveLocalTrophiesStorage(next);
+    persistTrophiesToLocalServer(next);
+    syncTrophyToCloud(target, 'delete');
+
+    closeCoachTrophyModal();
     renderAthletesView();
     if (state.selectedAthleteId) {
       renderAthleteDetail(state.selectedAthleteId);
@@ -3191,6 +4483,13 @@
               goalsBadgeHtml = `<span class="athlete-goals-inline" title="Obiettivi impostati: ${athGoals.length}">🎯 ${athGoals.length}</span>`;
             }
           }
+          let trophiesBadgeHtml = '';
+          const persistedAthTrophies = getActiveTrophiesList().filter(
+            (t) => t.athleteId === a.id && (t.kind === 'coach' || t.kind === 'auto_history')
+          );
+          if (persistedAthTrophies.length > 0) {
+            trophiesBadgeHtml = `<span class="athlete-trophies-inline" title="Trofei sbloccati: ${persistedAthTrophies.length}">🏆 ${persistedAthTrophies.length}</span>`;
+          }
           const yearTxt = a.birthYear ? ` · ${a.birthYear}` : '';
           const sexTxt = a.gender ? ` · ${a.gender}` : '';
           return `
@@ -3198,7 +4497,7 @@
               <div class="avatar ${avatarCls}">${escapeHtml(initialsOf(a.name))}</div>
               <div class="athlete-info">
                 <div class="athlete-name">${escapeHtml(a.name)}</div>
-                <div class="athlete-meta">${escapeHtml(a.category)}${escapeHtml(yearTxt)}${escapeHtml(sexTxt)}${attBadgeHtml}${goalsBadgeHtml}</div>
+                <div class="athlete-meta">${escapeHtml(a.category)}${escapeHtml(yearTxt)}${escapeHtml(sexTxt)}${attBadgeHtml}${goalsBadgeHtml}${trophiesBadgeHtml}</div>
                 <div class="athlete-summary">${escapeHtml(summaryText)}</div>
               </div>
             </button>
@@ -3260,6 +4559,7 @@
     state.selectedChartEvent = '';
     state.selectedChartPool = 'ALL';
     state.selectedSubtab = 'history';
+    state.trophyFilter = 'all';
     renderAthleteDetail(athleteId);
     switchView('detail');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -3417,6 +4717,7 @@
       renderProgressionChart(aRes, state.selectedChartEvent, state.selectedChartPool, athlete);
     }
 
+    renderAthleteTrophiesBox(athlete, aRes, aRelays);
     renderAthleteSubtabs(aRes, aEnt, pbs, aRelays, aRelayEntries);
   }
 
@@ -4207,6 +5508,7 @@
 
     await loadAttendanceData();
     await loadGoalsData();
+    await loadTrophiesData();
 
     els.authScreen.classList.add('hidden');
     els.appShell.classList.remove('hidden');
@@ -4286,6 +5588,7 @@
           fetchRemoteComments();
           fetchRemoteAttendance(true);
           fetchRemoteGoals(true);
+          fetchRemoteTrophies(true);
         } else {
           els.coachPinError.textContent = 'PIN non corretto. Riprova.';
           els.coachPinError.classList.remove('hidden');
@@ -4450,6 +5753,75 @@
         if (e.key === 'Enter') {
           e.preventDefault();
           confirmSimRace();
+        }
+      });
+    }
+
+    // Eventi Bacheca Trofei & Modale Premi Coach
+    if (els.athleteTrophiesFilters) {
+      els.athleteTrophiesFilters.addEventListener('click', (e) => {
+        const btn = e.target.closest('.trophy-filter-pill');
+        if (!btn || !state.selectedAthleteId) return;
+        state.trophyFilter = btn.dataset.trophyFilter || 'all';
+        renderAthleteDetail(state.selectedAthleteId);
+      });
+    }
+
+    if (els.previewTrophiesBtn) {
+      els.previewTrophiesBtn.addEventListener('click', () => {
+        if (!state.isCoach || !isLocalPcEnvironment() || !state.selectedAthleteId) return;
+        state.trophiesPreview2027 = !state.trophiesPreview2027;
+        renderAthleteDetail(state.selectedAthleteId);
+      });
+    }
+
+    if (els.addCoachTrophyBtn) {
+      els.addCoachTrophyBtn.addEventListener('click', () => {
+        if (!state.isCoach || !state.selectedAthleteId) return;
+        const athlete = (state.activeDataset?.athletes || []).find((a) => a.id === state.selectedAthleteId);
+        if (athlete) openCoachTrophyModal(athlete, null);
+      });
+    }
+
+    if (els.athleteTrophiesGrid) {
+      els.athleteTrophiesGrid.addEventListener('click', (e) => {
+        const editBtn = e.target.closest('.edit-coach-trophy-btn');
+        if (editBtn) {
+          e.stopPropagation();
+          if (!state.isCoach || !state.selectedAthleteId) return;
+          const athlete = (state.activeDataset?.athletes || []).find((a) => a.id === state.selectedAthleteId);
+          const trophy = getActiveTrophiesList().find((t) => t.id === editBtn.dataset.trophyId && t.kind === 'coach');
+          if (athlete && trophy) openCoachTrophyModal(athlete, trophy);
+          return;
+        }
+        const delBtn = e.target.closest('.delete-coach-trophy-btn');
+        if (delBtn) {
+          e.stopPropagation();
+          if (!state.isCoach) return;
+          deleteCoachTrophyById(delBtn.dataset.trophyId);
+        }
+      });
+    }
+
+    if (els.coachTrophyPreset) {
+      els.coachTrophyPreset.addEventListener('change', () => {
+        const val = els.coachTrophyPreset.value;
+        if (val !== 'custom') {
+          applyCoachTrophyPreset(val);
+        } else {
+          els.coachTrophyTitle?.focus();
+        }
+      });
+    }
+
+    if (els.saveCoachTrophyBtn) {
+      els.saveCoachTrophyBtn.addEventListener('click', saveCurrentCoachTrophy);
+    }
+
+    if (els.deleteCoachTrophyBtn) {
+      els.deleteCoachTrophyBtn.addEventListener('click', () => {
+        if (state.editingCoachTrophyContext?.existingTrophy) {
+          deleteCoachTrophyById(state.editingCoachTrophyContext.existingTrophy.id);
         }
       });
     }
@@ -4655,6 +6027,7 @@
         }
         fetchRemoteAttendance(false);
         fetchRemoteGoals(false);
+        fetchRemoteTrophies(false);
       }
     });
 
@@ -4662,6 +6035,7 @@
       if (state.activeDataset) {
         fetchRemoteAttendance(true);
         fetchRemoteGoals(true);
+        fetchRemoteTrophies(true);
       }
     });
   }

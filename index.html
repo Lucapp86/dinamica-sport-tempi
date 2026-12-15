@@ -9,7 +9,7 @@
   <link rel="icon" type="image/png" href="Logo%20tondo.png">
   <link rel="apple-touch-icon" href="Logo%20tondo.png">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=20261215a">
+  <link rel="stylesheet" href="styles.css?v=20261215b">
 </head>
 
 <body>
@@ -198,6 +198,40 @@
             <div id="chart-container" class="chart-container"></div>
             <div id="chart-point-detail" class="chart-point-detail hidden"></div>
           </div>
+        </div>
+
+        <!-- BACHECA TROFEI DEDICATA -->
+        <div id="athlete-trophies-card" class="card trophies-card">
+          <div class="card-header trophies-card-header">
+            <div class="trophies-header-left">
+              <div class="trophies-title-row">
+                <h2>🏆 Bacheca Trofei</h2>
+                <span id="athlete-trophies-counter" class="trophies-counter-pill">0 / 21 sbloccati</span>
+              </div>
+              <span id="athlete-trophies-subtitle" class="muted-small">Attiva dal 01/01/2027 (allenamenti dal 07/01/2027, pausa 01/01–06/01 esclusa)</span>
+            </div>
+            <div id="athlete-trophies-actions" class="trophies-header-actions hidden">
+              <button type="button" id="preview-trophies-btn" class="btn btn-outline btn-sm hidden" title="Attiva/disattiva anteprima temporanea con dati 2027 solo su questo PC per testare i trofei">
+                🧪 Anteprima dati 2027
+              </button>
+              <button type="button" id="add-coach-trophy-btn" class="btn btn-primary btn-sm">
+                ⭐ + Assegna Trofeo Coach
+              </button>
+            </div>
+          </div>
+          <div id="athlete-trophies-preview-banner" class="trophies-preview-banner hidden"></div>
+          <div id="athlete-trophies-filters" class="trophies-filters" role="tablist" aria-label="Filtra trofei">
+            <button type="button" class="trophy-filter-pill active" data-trophy-filter="all">Tutti</button>
+            <button type="button" class="trophy-filter-pill" data-trophy-filter="unlocked">Sbloccati</button>
+            <button type="button" class="trophy-filter-pill" data-trophy-filter="locked">Da sbloccare</button>
+            <button type="button" class="trophy-filter-pill" data-trophy-filter="presenze">🏊 Presenze</button>
+            <button type="button" class="trophy-filter-pill" data-trophy-filter="costanza">🔥 Costanza</button>
+            <button type="button" class="trophy-filter-pill" data-trophy-filter="obiettivi">🎯 Obiettivi</button>
+            <button type="button" class="trophy-filter-pill" data-trophy-filter="gare">⚡ Gare &amp; PB</button>
+            <button type="button" class="trophy-filter-pill" data-trophy-filter="squadra">🤝 Squadra</button>
+            <button type="button" class="trophy-filter-pill" data-trophy-filter="coach">⭐ Premi Coach</button>
+          </div>
+          <div id="athlete-trophies-grid" class="trophies-sections"></div>
         </div>
 
         <!-- STORICO GARE E STARTLIST -->
@@ -626,7 +660,77 @@
     </div>
   </div>
 
-  <script src="app.js?v=20261215a"></script>
+  <!-- MODALE ASSEGNAZIONE / MODIFICA TROFEO SPECIALE COACH -->
+  <div id="coach-trophy-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true"
+    aria-labelledby="coach-trophy-modal-title">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-header">
+        <h3 id="coach-trophy-modal-title">⭐ Assegna Trofeo Speciale Coach</h3>
+        <button type="button" class="icon-btn close-modal-btn" data-close="coach-trophy-modal"
+          aria-label="Chiudi">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div id="coach-trophy-athlete-summary" class="comment-race-summary"></div>
+
+        <div class="field-group" style="margin-top: 12px;">
+          <label for="coach-trophy-preset">Scegli un premio rapido oppure personalizza</label>
+          <select id="coach-trophy-preset" class="select-full">
+            <option value="impegno">🔥 Impegno Esemplare</option>
+            <option value="atleta_mese">🌟 Atleta del Mese</option>
+            <option value="spirito_squadra">🤝 Spirito di Squadra</option>
+            <option value="fair_play">💙 Fair Play</option>
+            <option value="tecnica">🏊 Miglior Tecnica / Virata</option>
+            <option value="superamento">🚀 Superamento Limiti</option>
+            <option value="custom">✏️ Trofeo Personalizzato...</option>
+          </select>
+        </div>
+
+        <div class="goal-form-grid" style="margin-top: 10px;">
+          <div class="field-group">
+            <label for="coach-trophy-title">Titolo trofeo</label>
+            <input id="coach-trophy-title" type="text" placeholder="Es. Impegno Esemplare" maxlength="48">
+          </div>
+          <div class="field-group">
+            <label for="coach-trophy-date">Data assegnazione</label>
+            <input id="coach-trophy-date" type="date">
+          </div>
+        </div>
+
+        <div class="goal-form-grid" style="margin-top: 10px;">
+          <div class="field-group">
+            <label for="coach-trophy-desc">Descrizione breve</label>
+            <input id="coach-trophy-desc" type="text" placeholder="Es. Costanza e grinta in allenamento" maxlength="90">
+          </div>
+          <div class="field-group">
+            <label for="coach-trophy-icon">Stile / Icona</label>
+            <select id="coach-trophy-icon" class="select-full">
+              <option value="star">⭐ Stella Coach</option>
+              <option value="trophy">🏆 Coppa</option>
+              <option value="crown">👑 Corona</option>
+              <option value="flame">🔥 Fiamma</option>
+              <option value="medal">🏅 Medaglia</option>
+              <option value="team">🤝 Squadra</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field-group" style="margin-top: 10px;">
+          <label for="coach-trophy-dedication">Dedica del Coach (opzionale)</label>
+          <textarea id="coach-trophy-dedication" rows="2" maxlength="160"
+            placeholder="Es. Sempre presente, attento alle indicazioni e pronto a incitare i compagni!"></textarea>
+        </div>
+
+        <div id="coach-trophy-modal-status" class="alert hidden" style="margin-top: 10px;"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="delete-coach-trophy-btn" class="btn btn-danger hidden">Elimina</button>
+        <button type="button" class="btn btn-ghost" data-close="coach-trophy-modal">Annulla</button>
+        <button type="button" id="save-coach-trophy-btn" class="btn btn-primary">Assegna Trofeo</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js?v=20261215b"></script>
 </body>
 
 </html>

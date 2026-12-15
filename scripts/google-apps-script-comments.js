@@ -9,6 +9,7 @@
  *  3) I target settimanali e coach per gruppo (scheda "ImpostazioniPresenze")
  *  4) I PIN personali dei coach (scheda "CoachPin")
  *  5) I tempi obiettivo per atleta e vasca 25m/50m (scheda "Obiettivi")
+ *  6) La bacheca trofei: premi coach + storico permanente (scheda "Trofei")
  *
  * COME AGGIORNARE LO SCRIPT ESISTENTE (60 secondi - stesso URL!):
  * 1. Apri il tuo Foglio Google "Dinamica Sport - Commenti Coach" su Google Drive.
@@ -246,6 +247,158 @@ function deleteGoal_(sheet, goal) {
     var rEv = normalizeGoalKey_(rows[i][3]);
     var rPool = String(rows[i][4] || '25m').trim() === '50m' ? '50m' : '25m';
     if ((id && rId === id) || (athleteId && rAid === athleteId && normEv && rEv === normEv && rPool === pool)) {
+      sheet.deleteRow(i + 1);
+      return { success: true, action: 'deleted', id: rId || id };
+    }
+  }
+  return { success: true, action: 'deleted', id: id };
+}
+
+function setupTrophiesSheet() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName('Trofei');
+  if (!sheet) {
+    sheet = ss.insertSheet('Trofei');
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow([
+      'Id',
+      'AtletaId',
+      'Atleta',
+      'Tipo',
+      'ChiaveTrofeo',
+      'Categoria',
+      'Livello',
+      'Icona',
+      'Titolo',
+      'Descrizione',
+      'Dedica',
+      'DataSblocco',
+      'MetaJson',
+      'Allenatore',
+      'DataAggiornamento'
+    ]);
+    sheet.getRange(1, 1, 1, 15).setFontWeight('bold').setBackground('#fef3c7');
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function buildTrophiesPayload_() {
+  var sheet = setupTrophiesSheet();
+  var rows = sheet.getDataRange().getValues();
+  var trophies = [];
+  for (var i = 1; i < rows.length; i++) {
+    var r = rows[i];
+    var id = String(r[0] || '').trim();
+    var athleteId = String(r[1] || '').trim();
+    var title = String(r[8] || '').trim();
+    var kind = String(r[3] || 'coach').trim();
+    if (!athleteId || (!title && kind === 'coach')) continue;
+    var metaObj = null;
+    var metaRaw = String(r[12] || '').trim();
+    if (metaRaw) {
+      try { metaObj = JSON.parse(metaRaw); } catch (_) { metaObj = null; }
+    }
+    trophies.push({
+      id: id || ('tr_' + i),
+      athleteId: athleteId,
+      athleteName: String(r[2] || '').trim(),
+      kind: kind,
+      trophyKey: String(r[4] || '').trim(),
+      category: String(r[5] || 'coach').trim(),
+      tier: String(r[6] || 'special').trim(),
+      icon: String(r[7] || 'star').trim(),
+      title: title,
+      description: String(r[9] || '').trim(),
+      dedication: String(r[10] || '').trim(),
+      unlockedAt: formatSheetIsoDate_(r[11]),
+      meta: metaObj,
+      author: String(r[13] || 'Coach').trim(),
+      updatedAt: String(r[14] || '').trim()
+    });
+  }
+  return { trophies: trophies };
+}
+
+function saveTrophy_(sheet, trophy) {
+  if (!trophy || !trophy.athleteId) return { success: false, message: 'Dati trofeo mancanti' };
+  var id = String(trophy.id || '').trim();
+  var athleteId = String(trophy.athleteId || '').trim();
+  var athleteName = String(trophy.athleteName || '').trim();
+  var kind = String(trophy.kind || 'coach').trim();
+  var trophyKey = String(trophy.trophyKey || '').trim();
+  var category = String(trophy.category || 'coach').trim();
+  var tier = String(trophy.tier || 'special').trim();
+  var icon = String(trophy.icon || 'star').trim();
+  var title = String(trophy.title || '').trim();
+  var description = String(trophy.description || '').trim();
+  var dedication = String(trophy.dedication || '').trim();
+  var unlockedAt = formatSheetIsoDate_(trophy.unlockedAt || new Date());
+  var metaStr = trophy.meta ? JSON.stringify(trophy.meta) : '';
+  var author = String(trophy.author || 'Coach').trim();
+  var updatedAt = String(trophy.updatedAt || new Date().toISOString());
+
+  var rows = sheet.getDataRange().getValues();
+  var foundRow = -1;
+  for (var i = 1; i < rows.length; i++) {
+    var rId = String(rows[i][0] || '').trim();
+    var rAid = String(rows[i][1] || '').trim();
+    var rKind = String(rows[i][3] || '').trim();
+    var rKey = String(rows[i][4] || '').trim();
+    if (id && rId === id) {
+      foundRow = i + 1;
+      break;
+    }
+    if (trophyKey && rAid === athleteId && rKind === kind && rKey === trophyKey) {
+      foundRow = i + 1;
+      if (!id) id = rId;
+      break;
+    }
+  }
+
+  if (!id) {
+    id = 'tr_' + Utilities.getUuid().slice(0, 10);
+  }
+
+  var vals = [
+    id,
+    athleteId,
+    athleteName,
+    kind,
+    trophyKey,
+    category,
+    tier,
+    icon,
+    title,
+    description,
+    dedication,
+    "'" + unlockedAt,
+    metaStr,
+    author,
+    updatedAt
+  ];
+
+  if (foundRow > 0) {
+    sheet.getRange(foundRow, 1, 1, 15).setValues([vals]);
+  } else {
+    sheet.appendRow(vals);
+  }
+  return { success: true, action: 'saved', id: id, updatedAt: updatedAt };
+}
+
+function deleteTrophy_(sheet, trophy) {
+  if (!trophy) return { success: false, message: 'Dati trofeo mancanti' };
+  var id = String(trophy.id || '').trim();
+  var athleteId = String(trophy.athleteId || '').trim();
+  var trophyKey = String(trophy.trophyKey || '').trim();
+
+  var rows = sheet.getDataRange().getValues();
+  for (var i = rows.length - 1; i >= 1; i--) {
+    var rId = String(rows[i][0] || '').trim();
+    var rAid = String(rows[i][1] || '').trim();
+    var rKey = String(rows[i][4] || '').trim();
+    if ((id && rId === id) || (athleteId && trophyKey && rAid === athleteId && rKey === trophyKey)) {
       sheet.deleteRow(i + 1);
       return { success: true, action: 'deleted', id: rId || id };
     }
@@ -498,6 +651,10 @@ function doGet(e) {
       return jsonOut_(buildGoalsPayload_());
     }
 
+    if (reqType === 'trophies') {
+      return jsonOut_(buildTrophiesPayload_());
+    }
+
     var sheet = setupSheet();
     var rows = sheet.getDataRange().getValues();
 
@@ -554,6 +711,22 @@ function doPost(e) {
       payload = JSON.parse(e.postData.contents);
     } else if (e && e.parameter) {
       payload = e.parameter;
+    }
+
+    if (String(payload.type || '').toLowerCase() === 'trophies') {
+      var trophiesSheet = setupTrophiesSheet();
+      var trAction = String(payload.action || 'save').toLowerCase();
+      var trObj = payload.trophy || payload;
+      if (trAction === 'delete') {
+        return jsonOut_(deleteTrophy_(trophiesSheet, trObj));
+      }
+      if (trAction === 'batch' && Array.isArray(payload.trophies)) {
+        for (var tIdx = 0; tIdx < payload.trophies.length; tIdx++) {
+          saveTrophy_(trophiesSheet, payload.trophies[tIdx]);
+        }
+        return jsonOut_({ success: true, action: 'batch', count: payload.trophies.length });
+      }
+      return jsonOut_(saveTrophy_(trophiesSheet, trObj));
     }
 
     if (String(payload.type || '').toLowerCase() === 'goals') {

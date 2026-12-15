@@ -22,6 +22,7 @@ $mimeTypes = @{
 
 $attendanceFile = [System.IO.Path]::GetFullPath((Join-Path $rootDir "data\presenze.local.json"))
 $goalsFile = [System.IO.Path]::GetFullPath((Join-Path $rootDir "data\obiettivi.local.json"))
+$trophiesFile = [System.IO.Path]::GetFullPath((Join-Path $rootDir "data\trofei.local.json"))
 
 function Send-JsonResponse {
     param(
@@ -46,6 +47,7 @@ $listener.Start()
 Write-Host "Server locale Dinamica Sport avviato su $prefix"
 Write-Host "Archivio presenze locale: $attendanceFile"
 Write-Host "Archivio obiettivi locale: $goalsFile"
+Write-Host "Archivio trofei locale: $trophiesFile"
 Write-Host "Premi CTRL+C per chiudere."
 
 if (-not $NoOpen) {
@@ -148,6 +150,58 @@ try {
                     $tmpFile = "$goalsFile.tmp"
                     [System.IO.File]::WriteAllText($tmpFile, $body, $utf8NoBom)
                     Move-Item -Path $tmpFile -Destination $goalsFile -Force
+
+                    $savedAt = (Get-Date).ToUniversalTime().ToString("o")
+                    Send-JsonResponse -Context $ctx -StatusCode 200 -JsonText ("{""ok"":true,""savedAt"":""" + $savedAt + """}")
+                    continue
+                }
+
+                Send-JsonResponse -Context $ctx -StatusCode 405 -JsonText '{"ok":false,"error":"Method not allowed"}'
+                continue
+            } catch {
+                $errMsg = ($_.Exception.Message -replace '\\', '\\' -replace '"', '\"' -replace "`r|`n", ' ')
+                Send-JsonResponse -Context $ctx -StatusCode 500 -JsonText ("{""ok"":false,""error"":""" + $errMsg + """}")
+                continue
+            }
+        }
+
+        if ($reqPath -eq "api/local/trophies") {
+            try {
+                if ($method -eq "GET") {
+                    if (Test-Path $trophiesFile -PathType Leaf) {
+                        $raw = [System.IO.File]::ReadAllText($trophiesFile, [System.Text.Encoding]::UTF8)
+                        if ([string]::IsNullOrWhiteSpace($raw)) {
+                            Send-JsonResponse -Context $ctx -StatusCode 200 -JsonText '{"available":true,"trophies":[]}'
+                        } else {
+                            Send-JsonResponse -Context $ctx -StatusCode 200 -JsonText ("{""available"":true,""trophies"":" + $raw + "}")
+                        }
+                    } else {
+                        Send-JsonResponse -Context $ctx -StatusCode 200 -JsonText '{"available":true,"trophies":[]}'
+                    }
+                    continue
+                }
+
+                if ($method -eq "POST") {
+                    $reader = New-Object System.IO.StreamReader($ctx.Request.InputStream, [System.Text.Encoding]::UTF8)
+                    $body = $reader.ReadToEnd()
+                    $reader.Close()
+
+                    if ([string]::IsNullOrWhiteSpace($body)) {
+                        Send-JsonResponse -Context $ctx -StatusCode 400 -JsonText '{"ok":false,"error":"Empty body"}'
+                        continue
+                    }
+
+                    $null = $body | ConvertFrom-Json
+
+                    $parentDir = Split-Path -Parent $trophiesFile
+                    if (-not (Test-Path $parentDir)) {
+                        New-Item -ItemType Directory -Path $parentDir -Force | Out-Null
+                    }
+
+                    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+                    $tmpFile = "$trophiesFile.tmp"
+                    [System.IO.File]::WriteAllText($tmpFile, $body, $utf8NoBom)
+                    Move-Item -Path $tmpFile -Destination $trophiesFile -Force
 
                     $savedAt = (Get-Date).ToUniversalTime().ToString("o")
                     Send-JsonResponse -Context $ctx -StatusCode 200 -JsonText ("{""ok"":true,""savedAt"":""" + $savedAt + """}")
