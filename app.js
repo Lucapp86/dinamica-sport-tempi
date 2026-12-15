@@ -12,8 +12,39 @@
   const ATTENDANCE_STORAGE_KEY = 'dinamica_attendance_local_v1';
   const ATTENDANCE_PENDING_OPS_KEY = 'dinamica_attendance_pending_ops_v1';
   const ATTENDANCE_API_URL = '/api/local/attendance';
+  const GOALS_STORAGE_KEY = 'dinamica_athlete_goals_v1';
+  const GOALS_LOCAL_API_URL = '/api/local/goals';
+  const GOALS_EFFECTIVE_FROM = '2026-12-15';
   const DEFAULT_COMMENTS_API_URL =
     'https://script.google.com/macros/s/AKfycbx0kT52raw_Y1jRcYSnlWW9wGjI_TC71QRAcnWcKy-NdXE_77IJOagUSjPZcLxC7ixPNg/exec';
+
+  const STANDARD_GOAL_EVENTS = [
+    '25 m Stile libero',
+    '25 m Dorso',
+    '25 m Rana',
+    '25 m Farfalla',
+    '50 m Stile libero',
+    '50 m Dorso',
+    '50 m Rana',
+    '50 m Farfalla',
+    '100 m Stile libero',
+    '100 m Dorso',
+    '100 m Rana',
+    '100 m Farfalla',
+    '100 m Misti',
+    '200 m Stile libero',
+    '200 m Dorso',
+    '200 m Rana',
+    '200 m Farfalla',
+    '200 m Misti',
+    '400 m Stile libero',
+    '400 m Misti',
+    '800 m Stile libero',
+    '1500 m Stile libero'
+  ];
+
+  const GREEN_FLAG_SVG =
+    '<svg class="green-flag-svg" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M2.5 1.5a.75.75 0 0 1 .75.75v12a.75.75 0 0 1-1.5 0v-12a.75.75 0 0 1 .75-.75Zm1.75 1h8.85a.5.5 0 0 1 .41.78L11.7 6l1.81 2.72a.5.5 0 0 1-.41.78H4.25v-7Z"/></svg>';
 
   const DEFAULT_COACHES = [
     {
@@ -61,6 +92,13 @@
     authRole: 'swimmer',
     comments: [],
     editingCommentContext: null,
+    goals: [],
+    goalsCloudReady: false,
+    goalsLocalApiAvailable: false,
+    goalsLastFetchAt: 0,
+    goalsLastMutationAt: 0,
+    editingGoalContext: null,
+    simulatedRaces: [],
     attendanceAvailable: false,
     attendanceCloudReady: false,
     attendance: null,
@@ -119,6 +157,36 @@
     athletesContainer: document.getElementById('athletes-container'),
     backToAthletes: document.getElementById('back-to-athletes'),
     athleteHeaderCard: document.getElementById('athlete-header-card'),
+    athleteGoalsCard: document.getElementById('athlete-goals-card'),
+    athleteGoalsCounter: document.getElementById('athlete-goals-counter'),
+    athleteGoalsSubtitle: document.getElementById('athlete-goals-subtitle'),
+    athleteGoalsActions: document.getElementById('athlete-goals-actions'),
+    athleteGoalsList: document.getElementById('athlete-goals-list'),
+    addGoalBtn: document.getElementById('add-goal-btn'),
+    simRaceBtn: document.getElementById('sim-race-btn'),
+    clearSimRacesBtn: document.getElementById('clear-sim-races-btn'),
+    goalModal: document.getElementById('goal-modal'),
+    goalModalTitle: document.getElementById('goal-modal-title'),
+    goalAthleteSummary: document.getElementById('goal-athlete-summary'),
+    goalEventSelect: document.getElementById('goal-event-select'),
+    goalPoolSelect: document.getElementById('goal-pool-select'),
+    goalCustomEventWrap: document.getElementById('goal-custom-event-wrap'),
+    goalCustomEventInput: document.getElementById('goal-custom-event-input'),
+    goalPbReference: document.getElementById('goal-pb-reference'),
+    goalTimeInput: document.getElementById('goal-time-input'),
+    goalTimePreview: document.getElementById('goal-time-preview'),
+    goalNoteInput: document.getElementById('goal-note-input'),
+    goalValidFromInfo: document.getElementById('goal-valid-from-info'),
+    goalModalStatus: document.getElementById('goal-modal-status'),
+    saveGoalBtn: document.getElementById('save-goal-btn'),
+    deleteGoalBtn: document.getElementById('delete-goal-btn'),
+    simRaceModal: document.getElementById('sim-race-modal'),
+    simRaceEvent: document.getElementById('sim-race-event'),
+    simRacePool: document.getElementById('sim-race-pool'),
+    simRaceTime: document.getElementById('sim-race-time'),
+    simRaceDate: document.getElementById('sim-race-date'),
+    simRaceStatus: document.getElementById('sim-race-status'),
+    confirmSimRaceBtn: document.getElementById('confirm-sim-race-btn'),
     athletePbList: document.getElementById('athlete-pb-list'),
     chartEventSelect: document.getElementById('chart-event-select'),
     chartPoolSelect: document.getElementById('chart-pool-select'),
@@ -951,6 +1019,762 @@
 
     closeCommentModal();
 
+    if (state.selectedAthleteId) {
+      renderAthleteDetail(state.selectedAthleteId);
+    }
+  }
+
+  /* ==================== OBIETTIVI TEMPI & FLAG VERDE ==================== */
+
+  function normalizeGoalPool(pool) {
+    return /50/.test(String(pool || '')) ? '50m' : '25m';
+  }
+
+  function normalizeGoalEventName(rawEvent) {
+    let clean = String(rawEvent || '').trim();
+    if (!clean) return '';
+    clean = clean.replace(/^gara\s*\d+\s*[\u2014\u2013\-:]\s*/i, '').trim();
+    clean = clean.replace(/\s+/g, ' ');
+    clean = clean.replace(/(?<![xX\d])(\d+)(?!\s*[xX\d])\s*(?:m\b\s*)?/i, '$1 m ');
+    clean = clean.replace(/\s+/g, ' ').trim();
+    clean = clean.replace(/\bstile\s+libero\b/i, 'Stile libero');
+    clean = clean.replace(/\bstile\b(?!\s+libero)/i, 'Stile libero');
+    clean = clean.replace(/\bdorso\b/i, 'Dorso');
+    clean = clean.replace(/\brana\b/i, 'Rana');
+    clean = clean.replace(/\bfarfalla\b|\bdelfino\b/i, 'Farfalla');
+    clean = clean.replace(/\bmisti\b/i, 'Misti');
+    clean = clean.replace(/\bmista\b/i, 'Mista');
+    return clean;
+  }
+
+  function parseSwimTimeInput(rawTime) {
+    if (rawTime === null || rawTime === undefined) return null;
+    let s = String(rawTime).trim();
+    if (!s) return null;
+    s = s.replace(/[\u2019\u2032]/g, "'").replace(/\u2033/g, '"').replace(/,/g, '.').replace(/\s+/g, '');
+
+    // mm'ss.cc | mm:ss.cc | mm'ss"cc | mm.ss.cc
+    let m = s.match(/^(\d{1,2})[:'](\d{1,2})(?:[."'](\d{1,2}))?$/) || s.match(/^(\d{1,2})\.(\d{2})\.(\d{1,2})$/);
+    if (m) {
+      const min = parseInt(m[1], 10);
+      const sec = parseInt(m[2], 10);
+      const cs = m[3] !== undefined ? parseInt(m[3].padEnd(2, '0'), 10) : 0;
+      if (Number.isFinite(min) && Number.isFinite(sec) && Number.isFinite(cs) && sec < 60 && cs < 100) {
+        const totalCs = min * 6000 + sec * 100 + cs;
+        if (totalCs > 0) {
+          return { timeCs: totalCs, formatted: formatCentis(totalCs) };
+        }
+      }
+      return null;
+    }
+
+    // ss.cc oppure ss (es. 43.5, 43.50, 43)
+    m = s.match(/^(\d{1,3})(?:\.(\d{1,2}))?$/);
+    if (m) {
+      const totalSec = parseInt(m[1], 10);
+      const cs = m[2] !== undefined ? parseInt(m[2].padEnd(2, '0'), 10) : 0;
+      if (Number.isFinite(totalSec) && Number.isFinite(cs) && cs < 100) {
+        const totalCs = totalSec * 100 + cs;
+        if (totalCs > 0) {
+          return { timeCs: totalCs, formatted: formatCentis(totalCs) };
+        }
+      }
+    }
+
+    return null;
+  }
+
+  function getEffectiveGoalDate(goal) {
+    const vf = String(goal?.validFrom || '').slice(0, 10);
+    if (vf && /^\d{4}-\d{2}-\d{2}$/.test(vf) && vf > GOALS_EFFECTIVE_FROM) {
+      return vf;
+    }
+    return GOALS_EFFECTIVE_FROM;
+  }
+
+  function sanitizeGoalRecord(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const event = normalizeGoalEventName(raw.event);
+    const pool = normalizeGoalPool(raw.pool);
+    const parsedCs = Number.isFinite(Number(raw.targetCs)) ? Math.round(Number(raw.targetCs)) : null;
+    const targetCs = parsedCs && parsedCs > 0 ? parsedCs : parseSwimTimeInput(raw.targetFormatted)?.timeCs || null;
+    if (!event || !targetCs) return null;
+
+    const validFromRaw = String(raw.validFrom || '').slice(0, 10);
+    const validFrom = /^\d{4}-\d{2}-\d{2}$/.test(validFromRaw) && validFromRaw >= GOALS_EFFECTIVE_FROM
+      ? validFromRaw
+      : GOALS_EFFECTIVE_FROM;
+
+    return {
+      id: String(raw.id || '').trim() || `g_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`,
+      athleteId: String(raw.athleteId || '').trim(),
+      athleteName: String(raw.athleteName || '').trim(),
+      event,
+      pool,
+      targetCs,
+      targetFormatted: formatCentis(targetCs),
+      validFrom,
+      note: String(raw.note || '').trim(),
+      author: String(raw.author || 'Coach').trim(),
+      updatedAt: String(raw.updatedAt || new Date().toISOString()),
+      _deleted: Boolean(raw._deleted)
+    };
+  }
+
+  function goalIdentityKey(g) {
+    const athKey = g.athleteId || normalizeTextKey(g.athleteName);
+    return `${athKey}|${normalizeTextKey(g.event)}|${normalizeGoalPool(g.pool)}`;
+  }
+
+  function loadLocalGoalsStorage() {
+    try {
+      const raw = localStorage.getItem(GOALS_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(parsed)) return [];
+      return parsed.map(sanitizeGoalRecord).filter(Boolean);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveLocalGoalsStorage(goals) {
+    try {
+      localStorage.setItem(GOALS_STORAGE_KEY, JSON.stringify(goals));
+    } catch (_) { }
+  }
+
+  function mergeGoalsLists(baseList = [], overrideList = []) {
+    const map = new Map();
+    const put = (item) => {
+      const clean = sanitizeGoalRecord(item);
+      if (!clean) return;
+      const key = goalIdentityKey(clean);
+      const prev = map.get(key);
+      if (!prev) {
+        map.set(key, clean);
+        return;
+      }
+      const prevTs = String(prev.updatedAt || '');
+      const nextTs = String(clean.updatedAt || '');
+      if (nextTs >= prevTs) {
+        map.set(key, clean);
+      }
+    };
+    for (const g of baseList) put(g);
+    for (const g of overrideList) put(g);
+    return Array.from(map.values());
+  }
+
+  function getActiveGoalsList() {
+    return (state.goals || []).filter((g) => g && !g._deleted);
+  }
+
+  async function persistGoalsToLocalServer(allGoals) {
+    if (!state.goalsLocalApiAvailable) return;
+    try {
+      await fetch(GOALS_LOCAL_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(allGoals)
+      });
+    } catch (err) {
+      console.warn('Salvataggio obiettivi su server locale PC non riuscito:', err);
+    }
+  }
+
+  async function syncGoalToCloud(goalObj, action = 'save') {
+    if (isLocalPcEnvironment() && !state.goalsCloudReady) return;
+    const apiUrl = getAttendanceCloudUrl();
+    if (!apiUrl) return;
+    try {
+      await fetch(apiUrl, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'goals',
+          action,
+          goal: goalObj,
+          timestamp: new Date().toISOString()
+        })
+      });
+    } catch (err) {
+      console.warn('Sync remoto obiettivo non riuscito (salvato comunque in locale):', err);
+    }
+  }
+
+  async function fetchRemoteGoals(force = false) {
+    const apiUrl = getAttendanceCloudUrl();
+    if (!apiUrl) return false;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+    const now = Date.now();
+    if (!force && state.goalsLastMutationAt && now - state.goalsLastMutationAt < 4000) return false;
+    if (!force && state.goalsLastFetchAt && now - state.goalsLastFetchAt < 15000) return false;
+
+    try {
+      const sep = apiUrl.includes('?') ? '&' : '?';
+      const resp = await fetch(`${apiUrl}${sep}type=goals&ts=${Date.now()}`, {
+        method: 'GET',
+        cache: 'no-store'
+      });
+      if (!resp.ok) return false;
+      const data = await resp.json();
+      if (data && Array.isArray(data.goals)) {
+        state.goalsCloudReady = true;
+        state.goalsLastFetchAt = Date.now();
+        // Il Foglio Google "Obiettivi" è la sorgente autorevole: propaga aggiunte, modifiche ed eliminazioni tra dispositivi
+        const remoteGoals = data.goals.map(sanitizeGoalRecord).filter(Boolean);
+        state.goals = remoteGoals;
+        saveLocalGoalsStorage(remoteGoals);
+        if (state.goalsLocalApiAvailable) {
+          persistGoalsToLocalServer(remoteGoals);
+        }
+        if (state.activeDataset) {
+          renderAthletesView();
+          if (state.currentView === 'detail' && state.selectedAthleteId) {
+            renderAthleteDetail(state.selectedAthleteId);
+          }
+        }
+        return true;
+      }
+      return false;
+    } catch (err) {
+      console.warn('Obiettivi cloud non ancora disponibili (uso archivio locale):', err);
+      return false;
+    }
+  }
+
+  async function loadGoalsData() {
+    let combined = mergeGoalsLists(state.activeDataset?.goals || [], loadLocalGoalsStorage());
+
+    if (isLocalPcEnvironment()) {
+      try {
+        const resp = await fetch(GOALS_LOCAL_API_URL, { method: 'GET', cache: 'no-store' });
+        if (resp.ok) {
+          const payload = await resp.json();
+          if (payload && payload.available) {
+            state.goalsLocalApiAvailable = true;
+            if (Array.isArray(payload.goals)) {
+              combined = mergeGoalsLists(payload.goals, combined);
+            }
+          }
+        }
+      } catch (_) {
+        state.goalsLocalApiAvailable = false;
+      }
+    }
+
+    state.goals = combined;
+    saveLocalGoalsStorage(combined);
+    if (state.goalsLocalApiAvailable) {
+      persistGoalsToLocalServer(combined);
+    }
+    fetchRemoteGoals();
+  }
+
+  function getAthleteResultsWithSimulated(athleteId) {
+    const real = (state.activeDataset?.results || []).filter((r) => r.athleteId === athleteId);
+    if (!isLocalPcEnvironment() || !state.simulatedRaces || state.simulatedRaces.length === 0) {
+      return real;
+    }
+    const sims = state.simulatedRaces.filter((r) => r.athleteId === athleteId);
+    return sims.length > 0 ? [...real, ...sims] : real;
+  }
+
+  function getGoalsForAthlete(athleteId, athleteName = '') {
+    const normName = normalizeTextKey(athleteName);
+    return getActiveGoalsList()
+      .filter((g) => {
+        if (athleteId && g.athleteId === athleteId) return true;
+        if (normName && g.athleteName && normalizeTextKey(g.athleteName) === normName) return true;
+        return false;
+      })
+      .sort((a, b) => compareEvents(a.event, b.event) || normalizeGoalPool(a.pool).localeCompare(normalizeGoalPool(b.pool)));
+  }
+
+  function evaluateGoalStatus(goal, athleteResults) {
+    const normEv = normalizeTextKey(goal.event);
+    const targetPool = normalizeGoalPool(goal.pool);
+    const effectiveFrom = getEffectiveGoalDate(goal);
+
+    const sameEventPool = (athleteResults || []).filter(
+      (r) =>
+        normalizeTextKey(r.event) === normEv &&
+        normalizeGoalPool(r.pool) === targetPool &&
+        Number.isFinite(r.timeCs) &&
+        r.timeCs > 0
+    );
+
+    const currentPoolPb = sameEventPool.length > 0
+      ? sameEventPool.reduce((best, cur) => (cur.timeCs < best.timeCs ? cur : best), sameEventPool[0])
+      : null;
+
+    // Non retroattivo: valgono solo le gare dalla data di attivazione/creazione in poi
+    const eligibleHits = sameEventPool
+      .filter((r) => String(r.date || '') >= effectiveFrom && r.timeCs <= goal.targetCs)
+      .sort((a, b) => a.timeCs - b.timeCs || String(a.date || '').localeCompare(String(b.date || '')));
+
+    const achieved = eligibleHits.length > 0;
+    const bestHit = achieved ? eligibleHits[0] : null;
+    const firstHit = achieved
+      ? [...eligibleHits].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')))[0]
+      : null;
+
+    return {
+      achieved,
+      bestHit,
+      firstHit,
+      currentPoolPb,
+      effectiveFrom
+    };
+  }
+
+  function findAchievedGoalForResult(result, athleteName = '') {
+    if (!result || !Number.isFinite(result.timeCs) || result.timeCs <= 0) return null;
+    const rDate = String(result.date || '').slice(0, 10);
+    if (!rDate || rDate < GOALS_EFFECTIVE_FROM) return null;
+
+    const athGoals = getGoalsForAthlete(result.athleteId || state.selectedAthleteId, athleteName);
+    if (athGoals.length === 0) return null;
+
+    const normEv = normalizeTextKey(result.event);
+    const rPool = normalizeGoalPool(result.pool);
+
+    return (
+      athGoals.find((g) => {
+        if (normalizeTextKey(g.event) !== normEv) return false;
+        if (normalizeGoalPool(g.pool) !== rPool) return false;
+        if (rDate < getEffectiveGoalDate(g)) return false;
+        return result.timeCs <= g.targetCs;
+      }) || null
+    );
+  }
+
+  function getSelectableGoalEvents(athleteResults = []) {
+    const set = new Set(STANDARD_GOAL_EVENTS);
+    for (const r of state.activeDataset?.results || []) {
+      if (r && r.event && !/staffetta/i.test(r.event)) {
+        set.add(normalizeGoalEventName(r.event));
+      }
+    }
+    for (const r of athleteResults || []) {
+      if (r && r.event && !/staffetta/i.test(r.event)) {
+        set.add(normalizeGoalEventName(r.event));
+      }
+    }
+    return Array.from(set).filter(Boolean).sort(compareEvents);
+  }
+
+  function renderAthleteGoalsBox(athlete, aRes) {
+    if (!els.athleteGoalsCard || !els.athleteGoalsList) return;
+    const athGoals = getGoalsForAthlete(athlete.id, athlete.name);
+    const evaluations = athGoals.map((g) => ({ goal: g, status: evaluateGoalStatus(g, aRes) }));
+    const achievedCount = evaluations.filter((e) => e.status.achieved).length;
+
+    if (els.athleteGoalsCounter) {
+      if (athGoals.length > 0) {
+        els.athleteGoalsCounter.classList.remove('hidden');
+        els.athleteGoalsCounter.classList.toggle('has-achieved', achievedCount > 0);
+        els.athleteGoalsCounter.innerHTML = achievedCount > 0
+          ? `${GREEN_FLAG_SVG} ${achievedCount}/${athGoals.length} centrat${achievedCount === 1 ? 'o' : 'i'}`
+          : `${athGoals.length} obiettiv${athGoals.length === 1 ? 'o' : 'i'} attiv${athGoals.length === 1 ? 'o' : 'i'}`;
+      } else {
+        els.athleteGoalsCounter.classList.add('hidden');
+      }
+    }
+
+    if (els.athleteGoalsSubtitle) {
+      const storageLabel = state.isCoach
+        ? (state.goalsCloudReady ? ' · Sync Cloud attivo' : (state.goalsLocalApiAvailable ? ' · Archivio locale PC' : ' · Salvati in locale'))
+        : ' · Impostati dallo staff tecnico (sola lettura)';
+      els.athleteGoalsSubtitle.textContent = `Flag verde valido solo per gare dal ${formatDateIt(GOALS_EFFECTIVE_FROM)} in poi (non retroattivo)${storageLabel}`;
+    }
+
+    if (els.athleteGoalsActions) {
+      els.athleteGoalsActions.classList.toggle('hidden', !state.isCoach);
+    }
+    if (els.simRaceBtn) {
+      els.simRaceBtn.classList.toggle('hidden', !(state.isCoach && isLocalPcEnvironment()));
+    }
+    if (els.clearSimRacesBtn) {
+      const hasSimsForAth = (state.simulatedRaces || []).some((r) => r.athleteId === athlete.id);
+      els.clearSimRacesBtn.classList.toggle('hidden', !(state.isCoach && isLocalPcEnvironment() && hasSimsForAth));
+    }
+
+    if (evaluations.length === 0) {
+      els.athleteGoalsList.innerHTML = state.isCoach
+        ? '<div class="goals-empty">Nessun obiettivo impostato per questo atleta. Clicca <strong>+ Aggiungi obiettivo</strong> per definire i tempi target (vasca 25m o 50m).</div>'
+        : '<div class="goals-empty">Nessun tempo obiettivo ancora impostato dal Coach per questo atleta.</div>';
+      return;
+    }
+
+    els.athleteGoalsList.innerHTML = evaluations
+      .map(({ goal, status }) => {
+        const poolCls = goal.pool === '50m' ? 'pool-50' : 'pool-25';
+        let statusBadgeHtml = '';
+        let detailLineHtml = '';
+
+        if (status.achieved && status.bestHit) {
+          const deltaCs = status.bestHit.timeCs - goal.targetCs;
+          const deltaLabel = deltaCs === 0 ? 'tempo esatto' : `${formatDelta(deltaCs)} sotto target`;
+          statusBadgeHtml = `<span class="green-flag-badge" title="Obiettivo raggiunto!">${GREEN_FLAG_SVG} Obiettivo centrato</span>`;
+          detailLineHtml = `
+            <div class="goal-detail-line achieved">
+              Centrato con <strong class="mono-time">${escapeHtml(status.bestHit.time)}</strong> (${escapeHtml(deltaLabel)})
+              il ${escapeHtml(formatDateIt(status.bestHit.date))} · ${escapeHtml(status.bestHit.meet || 'Gara')}
+              ${status.bestHit._simulated ? '<span class="tag-sim-test">TEST PC</span>' : ''}
+            </div>
+          `;
+        } else {
+          statusBadgeHtml = `<span class="goal-pending-badge">⏳ In corso · dal ${escapeHtml(formatDateIt(status.effectiveFrom))}</span>`;
+          if (status.currentPoolPb) {
+            const gapCs = status.currentPoolPb.timeCs - goal.targetCs;
+            if (gapCs > 0) {
+              detailLineHtml = `
+                <div class="goal-detail-line">
+                  PB attuale (${escapeHtml(goal.pool)}): <strong class="mono-time">${escapeHtml(status.currentPoolPb.time)}</strong>
+                  · mancano <strong>${(gapCs / 100).toFixed(2)}s</strong>
+                </div>
+              `;
+            } else {
+              detailLineHtml = `
+                <div class="goal-detail-line">
+                  PB storico (${escapeHtml(goal.pool)}): <strong class="mono-time">${escapeHtml(status.currentPoolPb.time)}</strong>
+                  (${escapeHtml(formatDateIt(status.currentPoolPb.date))}) · da riconfermare in gara
+                </div>
+              `;
+            }
+          } else {
+            detailLineHtml = `<div class="goal-detail-line">Nessun tempo ufficiale ancora registrato in vasca ${escapeHtml(goal.pool)}.</div>`;
+          }
+        }
+
+        const noteHtml = goal.note
+          ? `<div class="goal-note-line">📝 ${escapeHtml(goal.note)}</div>`
+          : '';
+
+        const coachActionsHtml = state.isCoach
+          ? `
+            <div class="goal-coach-actions">
+              <button type="button" class="btn btn-xs btn-outline edit-goal-btn" data-goal-id="${escapeHtml(goal.id)}">✏️ Modifica</button>
+              <button type="button" class="btn btn-xs btn-ghost delete-goal-inline-btn" data-goal-id="${escapeHtml(goal.id)}" title="Elimina obiettivo">🗑️</button>
+            </div>
+          `
+          : '';
+
+        return `
+          <div class="goal-item ${status.achieved ? 'goal-achieved' : ''}" data-goal-event="${escapeHtml(goal.event)}" data-goal-pool="${escapeHtml(goal.pool)}">
+            <div class="goal-item-top">
+              <div class="goal-event-block">
+                <div class="goal-event-title">
+                  <span>${escapeHtml(goal.event)}</span>
+                  <span class="goal-pool-pill ${poolCls}">Vasca ${escapeHtml(goal.pool)}</span>
+                </div>
+              </div>
+              <span class="goal-target-badge" title="Tempo obiettivo">${escapeHtml(goal.targetFormatted)}</span>
+            </div>
+            <div class="goal-status-row">
+              ${statusBadgeHtml}
+            </div>
+            ${detailLineHtml}
+            ${noteHtml}
+            <div class="goal-footer-row">
+              <span>Coach: ${escapeHtml(goal.author || 'Coach')}</span>
+              ${coachActionsHtml}
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  function updateGoalModalPbReference() {
+    if (!els.goalPbReference || !state.editingGoalContext) return;
+    const { athlete } = state.editingGoalContext;
+    const selVal = els.goalEventSelect.value;
+    const eventName = selVal === '__CUSTOM__'
+      ? normalizeGoalEventName(els.goalCustomEventInput.value)
+      : selVal;
+    const pool = normalizeGoalPool(els.goalPoolSelect.value);
+
+    if (!eventName) {
+      els.goalPbReference.classList.add('hidden');
+      return;
+    }
+
+    const aRes = getAthleteResultsWithSimulated(athlete.id);
+    const matching = aRes.filter(
+      (r) =>
+        normalizeTextKey(r.event) === normalizeTextKey(eventName) &&
+        normalizeGoalPool(r.pool) === pool &&
+        Number.isFinite(r.timeCs) &&
+        r.timeCs > 0
+    );
+
+    if (matching.length > 0) {
+      const pb = matching.reduce((best, cur) => (cur.timeCs < best.timeCs ? cur : best), matching[0]);
+      els.goalPbReference.innerHTML = `📊 PB attuale di <strong>${escapeHtml(athlete.name)}</strong> nei <strong>${escapeHtml(eventName)} (${escapeHtml(pool)})</strong>: <strong class="mono-time">${escapeHtml(pb.time)}</strong> (${escapeHtml(formatDateIt(pb.date))})`;
+      els.goalPbReference.classList.remove('hidden');
+    } else {
+      els.goalPbReference.innerHTML = `ℹ️ Nessun tempo ufficiale ancora registrato per <strong>${escapeHtml(eventName)}</strong> in vasca <strong>${escapeHtml(pool)}</strong>.`;
+      els.goalPbReference.classList.remove('hidden');
+    }
+  }
+
+  function updateGoalTimePreview() {
+    if (!els.goalTimePreview) return;
+    const raw = els.goalTimeInput.value.trim();
+    if (!raw) {
+      els.goalTimePreview.textContent = "Accetta formati come 43.5, 43.50, 1'35.5, 1:35.50";
+      els.goalTimePreview.className = 'goal-time-preview muted-small';
+      return;
+    }
+    const parsed = parseSwimTimeInput(raw);
+    if (parsed) {
+      els.goalTimePreview.textContent = `✓ Tempo interpretato: ${parsed.formatted}`;
+      els.goalTimePreview.className = 'goal-time-preview valid';
+    } else {
+      els.goalTimePreview.textContent = "Formato tempo non riconosciuto (es. usa 43.5 oppure 1'35.5)";
+      els.goalTimePreview.className = 'goal-time-preview invalid';
+    }
+  }
+
+  function openGoalModal(athlete, existingGoal = null) {
+    if (!state.isCoach || !athlete || !els.goalModal) return;
+    state.editingGoalContext = { athlete, existingGoal };
+
+    const aRes = getAthleteResultsWithSimulated(athlete.id);
+    const events = getSelectableGoalEvents(aRes);
+
+    els.goalModalTitle.textContent = existingGoal ? '✏️ Modifica Tempo Obiettivo' : '🎯 Nuovo Tempo Obiettivo';
+    els.goalAthleteSummary.innerHTML = `
+      <div class="summary-title">${escapeHtml(athlete.name)}</div>
+      <div class="summary-sub">
+        <span>🏊 ${escapeHtml(athlete.category || 'Atleta')}</span>
+        ${athlete.birthYear ? `<span>Anno ${escapeHtml(athlete.birthYear)}</span>` : ''}
+      </div>
+    `;
+
+    const optsHtml = [
+      ...events.map((ev) => `<option value="${escapeHtml(ev)}">${escapeHtml(ev)}</option>`),
+      '<option value="__CUSTOM__">+ Altra gara personalizzata...</option>'
+    ].join('');
+    els.goalEventSelect.innerHTML = optsHtml;
+
+    if (existingGoal) {
+      if (events.includes(existingGoal.event)) {
+        els.goalEventSelect.value = existingGoal.event;
+        els.goalCustomEventWrap.classList.add('hidden');
+        els.goalCustomEventInput.value = '';
+      } else {
+        els.goalEventSelect.value = '__CUSTOM__';
+        els.goalCustomEventWrap.classList.remove('hidden');
+        els.goalCustomEventInput.value = existingGoal.event;
+      }
+      els.goalPoolSelect.value = normalizeGoalPool(existingGoal.pool);
+      els.goalTimeInput.value = existingGoal.targetFormatted;
+      els.goalNoteInput.value = existingGoal.note || '';
+      els.deleteGoalBtn.classList.remove('hidden');
+      els.saveGoalBtn.textContent = 'Aggiorna Obiettivo';
+      els.goalValidFromInfo.textContent = `Valido per gare dal ${formatDateIt(getEffectiveGoalDate(existingGoal))} in poi (non retroattivo).`;
+    } else {
+      const defaultEv = state.selectedChartEvent && events.includes(state.selectedChartEvent)
+        ? state.selectedChartEvent
+        : (events.includes('50 m Stile libero') ? '50 m Stile libero' : events[0] || '__CUSTOM__');
+      els.goalEventSelect.value = defaultEv;
+      els.goalCustomEventWrap.classList.toggle('hidden', defaultEv !== '__CUSTOM__');
+      els.goalCustomEventInput.value = '';
+      els.goalPoolSelect.value = state.selectedChartPool === '50m' ? '50m' : '25m';
+      els.goalTimeInput.value = '';
+      els.goalNoteInput.value = '';
+      els.deleteGoalBtn.classList.add('hidden');
+      els.saveGoalBtn.textContent = 'Salva Obiettivo';
+      const todayEff = todayIsoDate() >= GOALS_EFFECTIVE_FROM ? todayIsoDate() : GOALS_EFFECTIVE_FROM;
+      els.goalValidFromInfo.textContent = `Il flag verde si attiverà solo per gare dal ${formatDateIt(todayEff)} in poi (non retroattivo).`;
+    }
+
+    els.goalModalStatus.className = 'alert hidden';
+    updateGoalModalPbReference();
+    updateGoalTimePreview();
+
+    els.goalModal.classList.remove('hidden');
+    setTimeout(() => els.goalTimeInput.focus(), 50);
+  }
+
+  function closeGoalModal() {
+    els.goalModal?.classList.add('hidden');
+    state.editingGoalContext = null;
+  }
+
+  function saveCurrentGoal() {
+    if (!state.isCoach || !state.editingGoalContext) return;
+    const { athlete, existingGoal } = state.editingGoalContext;
+
+    const selEv = els.goalEventSelect.value;
+    const eventName = selEv === '__CUSTOM__'
+      ? normalizeGoalEventName(els.goalCustomEventInput.value)
+      : normalizeGoalEventName(selEv);
+
+    if (!eventName) {
+      els.goalModalStatus.textContent = 'Seleziona o inserisci il nome della gara.';
+      els.goalModalStatus.className = 'alert alert-error';
+      return;
+    }
+
+    const parsedTime = parseSwimTimeInput(els.goalTimeInput.value);
+    if (!parsedTime) {
+      els.goalModalStatus.textContent = "Inserisci un tempo obiettivo valido (es. 43.5 oppure 1'35.5).";
+      els.goalModalStatus.className = 'alert alert-error';
+      els.goalTimeInput.focus();
+      return;
+    }
+
+    const pool = normalizeGoalPool(els.goalPoolSelect.value);
+    const note = els.goalNoteInput.value.trim();
+    const author = state.coachProfile?.displayName || localStorage.getItem(COACH_AUTHOR_KEY) || 'Coach';
+    const nowIso = new Date().toISOString();
+    const todayEff = todayIsoDate() >= GOALS_EFFECTIVE_FROM ? todayIsoDate() : GOALS_EFFECTIVE_FROM;
+
+    const newKey = `${athlete.id}|${normalizeTextKey(eventName)}|${pool}`;
+    const existingSameSlot = getActiveGoalsList().find(
+      (g) => goalIdentityKey(g) === newKey && (!existingGoal || g.id !== existingGoal.id)
+    );
+
+    const goalId = existingGoal?.id || existingSameSlot?.id || `g_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
+    const validFrom = existingGoal
+      ? getEffectiveGoalDate(existingGoal)
+      : (existingSameSlot ? getEffectiveGoalDate(existingSameSlot) : todayEff);
+
+    const savedGoal = {
+      id: goalId,
+      athleteId: athlete.id,
+      athleteName: athlete.name,
+      event: eventName,
+      pool,
+      targetCs: parsedTime.timeCs,
+      targetFormatted: parsedTime.formatted,
+      validFrom,
+      note,
+      author,
+      updatedAt: nowIso,
+      _deleted: false
+    };
+
+    const nextList = (state.goals || []).filter(
+      (g) =>
+        g.id !== goalId &&
+        !(existingGoal && g.id === existingGoal.id) &&
+        goalIdentityKey(g) !== newKey
+    );
+    nextList.push(savedGoal);
+    state.goals = nextList;
+    state.goalsLastMutationAt = Date.now();
+
+    saveLocalGoalsStorage(nextList);
+    persistGoalsToLocalServer(nextList);
+    syncGoalToCloud(savedGoal, 'save');
+
+    closeGoalModal();
+    renderAthletesView();
+    if (state.selectedAthleteId) {
+      renderAthleteDetail(state.selectedAthleteId);
+    }
+  }
+
+  function deleteGoalById(goalId) {
+    if (!state.isCoach || !goalId) return;
+    const target = getActiveGoalsList().find((g) => g.id === goalId);
+    if (!target) return;
+    if (!confirm(`Eliminare l'obiettivo ${target.event} (${target.pool}) · ${target.targetFormatted}?`)) return;
+
+    const tombstone = {
+      ...target,
+      _deleted: true,
+      updatedAt: new Date().toISOString()
+    };
+
+    const nextList = (state.goals || []).filter((g) => g.id !== goalId && goalIdentityKey(g) !== goalIdentityKey(target));
+    nextList.push(tombstone);
+    state.goals = nextList;
+    state.goalsLastMutationAt = Date.now();
+
+    saveLocalGoalsStorage(nextList);
+    persistGoalsToLocalServer(nextList);
+    syncGoalToCloud(target, 'delete');
+
+    closeGoalModal();
+    renderAthletesView();
+    if (state.selectedAthleteId) {
+      renderAthleteDetail(state.selectedAthleteId);
+    }
+  }
+
+  function openSimRaceModal(athlete) {
+    if (!state.isCoach || !isLocalPcEnvironment() || !athlete || !els.simRaceModal) return;
+    const athGoals = getGoalsForAthlete(athlete.id, athlete.name);
+    const events = getSelectableGoalEvents(getAthleteResultsWithSimulated(athlete.id));
+    els.simRaceEvent.innerHTML = events
+      .map((ev) => `<option value="${escapeHtml(ev)}">${escapeHtml(ev)}</option>`)
+      .join('');
+
+    if (athGoals.length > 0) {
+      els.simRaceEvent.value = athGoals[0].event;
+      els.simRacePool.value = athGoals[0].pool;
+      const sampleCs = Math.max(100, athGoals[0].targetCs - 25);
+      els.simRaceTime.value = formatCentis(sampleCs);
+    } else {
+      els.simRaceEvent.value = state.selectedChartEvent && events.includes(state.selectedChartEvent)
+        ? state.selectedChartEvent
+        : (events[0] || '50 m Rana');
+      els.simRacePool.value = '25m';
+      els.simRaceTime.value = '';
+    }
+
+    const todayEff = todayIsoDate() >= GOALS_EFFECTIVE_FROM ? todayIsoDate() : GOALS_EFFECTIVE_FROM;
+    els.simRaceDate.value = todayEff;
+    els.simRaceStatus.className = 'alert hidden';
+    els.simRaceModal.classList.remove('hidden');
+    setTimeout(() => els.simRaceTime.focus(), 50);
+  }
+
+  function confirmSimRace() {
+    if (!state.isCoach || !isLocalPcEnvironment() || !state.selectedAthleteId) return;
+    const athlete = (state.activeDataset?.athletes || []).find((a) => a.id === state.selectedAthleteId);
+    if (!athlete) return;
+
+    const eventName = normalizeGoalEventName(els.simRaceEvent.value);
+    const pool = normalizeGoalPool(els.simRacePool.value);
+    const parsedTime = parseSwimTimeInput(els.simRaceTime.value);
+    const dateIso = String(els.simRaceDate.value || '').trim();
+
+    if (!eventName || !parsedTime || !/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) {
+      els.simRaceStatus.textContent = 'Compila gara, tempo valido (es. 43.20) e data.';
+      els.simRaceStatus.className = 'alert alert-error';
+      return;
+    }
+
+    state.simulatedRaces.push({
+      athleteId: athlete.id,
+      date: dateIso,
+      meet: 'Gara di Test (Simulazione PC)',
+      event: eventName,
+      pool,
+      time: parsedTime.formatted,
+      timeCs: parsedTime.timeCs,
+      position: '—',
+      _simulated: true
+    });
+
+    els.simRaceModal.classList.add('hidden');
+    state.selectedChartEvent = eventName;
+    state.selectedChartPool = pool;
+    renderAthletesView();
+    renderAthleteDetail(athlete.id);
+  }
+
+  function clearSimulatedRacesForAthlete(athleteId) {
+    state.simulatedRaces = (state.simulatedRaces || []).filter((r) => r.athleteId !== athleteId);
+    renderAthletesView();
     if (state.selectedAthleteId) {
       renderAthleteDetail(state.selectedAthleteId);
     }
@@ -2337,7 +3161,7 @@
       if (list.length === 0) continue;
       const cardsHtml = list
         .map((a) => {
-          const aRes = resByAthlete.get(a.id) || [];
+          const aRes = getAthleteResultsWithSimulated(a.id);
           const aEnt = entByAthlete.get(a.id) || [];
           const pbs = computeAthletePBs(aRes);
           const avatarCls = a.gender === 'F' ? 'avatar-F' : a.gender === 'M' ? 'avatar-M' : 'avatar-X';
@@ -2357,6 +3181,16 @@
               attBadgeHtml = `<span class="athlete-att-inline ${attendancePctTone(st.pct)}" title="Presenze allenamenti (${st.presentCount}/${st.expectedCount})">${st.pct}% pres.</span>`;
             }
           }
+          let goalsBadgeHtml = '';
+          const athGoals = getGoalsForAthlete(a.id, a.name);
+          if (athGoals.length > 0) {
+            const hitCount = athGoals.filter((g) => evaluateGoalStatus(g, aRes).achieved).length;
+            if (hitCount > 0) {
+              goalsBadgeHtml = `<span class="athlete-goals-inline achieved" title="Obiettivi centrati: ${hitCount} su ${athGoals.length}">${GREEN_FLAG_SVG} ${hitCount}/${athGoals.length}</span>`;
+            } else {
+              goalsBadgeHtml = `<span class="athlete-goals-inline" title="Obiettivi impostati: ${athGoals.length}">🎯 ${athGoals.length}</span>`;
+            }
+          }
           const yearTxt = a.birthYear ? ` · ${a.birthYear}` : '';
           const sexTxt = a.gender ? ` · ${a.gender}` : '';
           return `
@@ -2364,7 +3198,7 @@
               <div class="avatar ${avatarCls}">${escapeHtml(initialsOf(a.name))}</div>
               <div class="athlete-info">
                 <div class="athlete-name">${escapeHtml(a.name)}</div>
-                <div class="athlete-meta">${escapeHtml(a.category)}${escapeHtml(yearTxt)}${escapeHtml(sexTxt)}${attBadgeHtml}</div>
+                <div class="athlete-meta">${escapeHtml(a.category)}${escapeHtml(yearTxt)}${escapeHtml(sexTxt)}${attBadgeHtml}${goalsBadgeHtml}</div>
                 <div class="athlete-summary">${escapeHtml(summaryText)}</div>
               </div>
             </button>
@@ -2439,7 +3273,7 @@
       return;
     }
 
-    const aRes = (ds.results || []).filter((r) => r.athleteId === athleteId);
+    const aRes = getAthleteResultsWithSimulated(athleteId);
     const aEnt = (ds.entries || []).filter((e) => e.athleteId === athleteId);
     const pbs = computeAthletePBs(aRes);
 
@@ -2525,6 +3359,8 @@
       ${attendanceBarHtml}
     `;
 
+    renderAthleteGoalsBox(athlete, aRes);
+
     // Selettore gara per grafico
     const availableEvents = pbs.map((p) => p.event);
     if (availableEvents.length === 0) {
@@ -2578,13 +3414,13 @@
         .map((p) => `<option value="${escapeHtml(p)}" ${p === state.selectedChartPool ? 'selected' : ''}>${p === 'ALL' ? 'Tutte le vasche' : 'Vasca ' + p}</option>`)
         .join('');
 
-      renderProgressionChart(aRes, state.selectedChartEvent, state.selectedChartPool);
+      renderProgressionChart(aRes, state.selectedChartEvent, state.selectedChartPool, athlete);
     }
 
     renderAthleteSubtabs(aRes, aEnt, pbs, aRelays, aRelayEntries);
   }
 
-  function renderTimeSeriesSvg({ series, ariaLabel, statsEl, chartEl, detailEl, pbText = 'Record Personale (PB)!', getExtraLine = null }) {
+  function renderTimeSeriesSvg({ series, ariaLabel, statsEl, chartEl, detailEl, pbText = 'Record Personale (PB)!', getExtraLine = null, targetGoal = null }) {
     if (!series || series.length === 0) {
       statsEl.innerHTML = '';
       chartEl.innerHTML = '<div class="empty-state">Nessun tempo valido per questa selezione.</div>';
@@ -2603,6 +3439,7 @@
       <span class="stat-chip">Ultimo: <strong>${escapeHtml(formatCentis(latest.timeCs))}</strong></span>
       <span class="stat-chip">Media: <strong>${escapeHtml(formatCentis(avgCs))}</strong></span>
       ${totalProg !== null ? `<span class="stat-chip">Variazione 1ª→Ultima: <strong>${escapeHtml(formatDelta(totalProg))}</strong></span>` : ''}
+      ${targetGoal ? `<span class="stat-chip stat-chip-goal">🎯 Obiettivo (${escapeHtml(targetGoal.pool)}): <strong>${escapeHtml(targetGoal.targetFormatted)}</strong></span>` : ''}
     `;
 
     const W = 620;
@@ -2615,6 +3452,9 @@
     const plotH = H - padT - padB;
 
     const times = series.map((s) => s.timeCs);
+    if (targetGoal && Number.isFinite(targetGoal.targetCs)) {
+      times.push(targetGoal.targetCs);
+    }
     let minCs = Math.min(...times);
     let maxCs = Math.max(...times);
     const span = maxCs - minCs;
@@ -2647,6 +3487,16 @@
       <text x="${W - padR}" y="${Math.max(14, pbY - 5).toFixed(1)}" text-anchor="end" font-size="11" font-weight="700" fill="#15803d">PB ${escapeHtml(formatCentis(pbItem.timeCs))}</text>
     `;
 
+    let goalLineHtml = '';
+    if (targetGoal && Number.isFinite(targetGoal.targetCs)) {
+      const goalY = yFor(targetGoal.targetCs);
+      const labelY = Math.abs(goalY - pbY) < 16 ? Math.min(H - padB - 4, goalY + 13) : Math.max(14, goalY - 5);
+      goalLineHtml = `
+        <line x1="${padL}" y1="${goalY.toFixed(1)}" x2="${W - padR}" y2="${goalY.toFixed(1)}" stroke="#059669" stroke-width="2" stroke-dasharray="7 4" />
+        <text x="${padL + 6}" y="${labelY.toFixed(1)}" text-anchor="start" font-size="11" font-weight="700" fill="#047857">🎯 Obiettivo ${escapeHtml(targetGoal.targetFormatted)} (${escapeHtml(targetGoal.pool)})</text>
+      `;
+    }
+
     const coords = series.map((item, idx) => ({ x: xFor(idx), y: yFor(item.timeCs), item, idx }));
     const pathD = coords.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
 
@@ -2676,6 +3526,7 @@
       <svg class="swim-chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(ariaLabel)}">
         ${gridLines.join('')}
         ${pbLineHtml}
+        ${goalLineHtml}
         ${series.length > 1 ? `<path d="${pathD}" fill="none" stroke="#0284c7" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />` : ''}
         ${xLabels}
         ${pointsHtml}
@@ -2703,7 +3554,7 @@
     });
   }
 
-  function renderProgressionChart(athleteResults, eventName, poolFilter) {
+  function renderProgressionChart(athleteResults, eventName, poolFilter, athlete = null) {
     const series = athleteResults
       .filter(
         (r) =>
@@ -2714,12 +3565,30 @@
       )
       .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
 
+    let targetGoal = null;
+    if (athlete) {
+      const athGoals = getGoalsForAthlete(athlete.id, athlete.name).filter(
+        (g) => normalizeTextKey(g.event) === normalizeTextKey(eventName)
+      );
+      if (poolFilter !== 'ALL') {
+        targetGoal = athGoals.find((g) => normalizeGoalPool(g.pool) === normalizeGoalPool(poolFilter)) || null;
+      } else if (athGoals.length === 1) {
+        targetGoal = athGoals[0];
+      } else if (athGoals.length > 1 && series.length > 0) {
+        const distinctPools = Array.from(new Set(series.map((s) => normalizeGoalPool(s.pool))));
+        if (distinctPools.length === 1) {
+          targetGoal = athGoals.find((g) => normalizeGoalPool(g.pool) === distinctPools[0]) || null;
+        }
+      }
+    }
+
     renderTimeSeriesSvg({
       series,
       ariaLabel: `Grafico andamento ${eventName}`,
       statsEl: els.chartStatsRow,
       chartEl: els.chartContainer,
-      detailEl: els.chartPointDetail
+      detailEl: els.chartPointDetail,
+      targetGoal
     });
   }
 
@@ -2741,6 +3610,11 @@
           const athlete = (state.activeDataset?.athletes || []).find((a) => a.id === (r.athleteId || state.selectedAthleteId));
           const athleteName = athlete ? athlete.name : '';
           const comment = findComment(r.athleteId || state.selectedAthleteId, athleteName, r.date, r.event);
+          const achievedGoal = findAchievedGoalForResult(r, athleteName);
+          const goalFlagHtml = achievedGoal
+            ? `<span class="tag-goal-hit" title="Obiettivo ${escapeHtml(achievedGoal.targetFormatted)} (${escapeHtml(achievedGoal.pool)}) raggiunto!">${GREEN_FLAG_SVG} Obiettivo</span>`
+            : '';
+          const simTagHtml = r._simulated ? '<span class="tag-sim-test">TEST PC</span>' : '';
 
           let commentRowHtml = '';
           if (comment) {
@@ -2792,7 +3666,7 @@
           }
 
           return `
-            <tr>
+            <tr class="${achievedGoal ? 'goal-hit-row' : ''}">
               <td>${escapeHtml(formatDateIt(r.date))}</td>
               <td>${escapeHtml(r.meet)}</td>
               <td>${escapeHtml(r.event)}</td>
@@ -2800,6 +3674,8 @@
               <td class="mono-time">
                 ${escapeHtml(r.time || '—')}
                 ${isPb ? '<span class="tag-pb">PB</span>' : ''}
+                ${goalFlagHtml}
+                ${simTagHtml}
                 ${r.isLive ? '<span class="tag-live">LIVE</span>' : ''}
               </td>
               <td>${escapeHtml(r.position || '—')}</td>
@@ -3330,6 +4206,7 @@
     savePassword(password);
 
     await loadAttendanceData();
+    await loadGoalsData();
 
     els.authScreen.classList.add('hidden');
     els.appShell.classList.remove('hidden');
@@ -3408,6 +4285,7 @@
           setCoachMode(true, matchedCoach);
           fetchRemoteComments();
           fetchRemoteAttendance(true);
+          fetchRemoteGoals(true);
         } else {
           els.coachPinError.textContent = 'PIN non corretto. Riprova.';
           els.coachPinError.classList.remove('hidden');
@@ -3471,6 +4349,110 @@
 
     els.saveCommentBtn.addEventListener('click', saveCurrentComment);
     els.deleteCommentBtn.addEventListener('click', deleteCurrentComment);
+
+    // Eventi box Obiettivi & modali
+    if (els.addGoalBtn) {
+      els.addGoalBtn.addEventListener('click', () => {
+        if (!state.isCoach || !state.selectedAthleteId) return;
+        const athlete = (state.activeDataset?.athletes || []).find((a) => a.id === state.selectedAthleteId);
+        if (athlete) openGoalModal(athlete, null);
+      });
+    }
+
+    if (els.simRaceBtn) {
+      els.simRaceBtn.addEventListener('click', () => {
+        if (!state.isCoach || !isLocalPcEnvironment() || !state.selectedAthleteId) return;
+        const athlete = (state.activeDataset?.athletes || []).find((a) => a.id === state.selectedAthleteId);
+        if (athlete) openSimRaceModal(athlete);
+      });
+    }
+
+    if (els.clearSimRacesBtn) {
+      els.clearSimRacesBtn.addEventListener('click', () => {
+        if (!state.selectedAthleteId) return;
+        clearSimulatedRacesForAthlete(state.selectedAthleteId);
+      });
+    }
+
+    if (els.athleteGoalsList) {
+      els.athleteGoalsList.addEventListener('click', (e) => {
+        const editBtn = e.target.closest('.edit-goal-btn');
+        if (editBtn) {
+          e.stopPropagation();
+          if (!state.isCoach || !state.selectedAthleteId) return;
+          const athlete = (state.activeDataset?.athletes || []).find((a) => a.id === state.selectedAthleteId);
+          const goal = getActiveGoalsList().find((g) => g.id === editBtn.dataset.goalId);
+          if (athlete && goal) openGoalModal(athlete, goal);
+          return;
+        }
+
+        const delBtn = e.target.closest('.delete-goal-inline-btn');
+        if (delBtn) {
+          e.stopPropagation();
+          if (!state.isCoach) return;
+          deleteGoalById(delBtn.dataset.goalId);
+          return;
+        }
+
+        const card = e.target.closest('.goal-item');
+        if (card && state.selectedAthleteId) {
+          const ev = card.dataset.goalEvent;
+          const pool = card.dataset.goalPool;
+          if (ev) {
+            state.selectedChartEvent = ev;
+            if (pool) state.selectedChartPool = pool;
+            renderAthleteDetail(state.selectedAthleteId);
+          }
+        }
+      });
+    }
+
+    if (els.goalEventSelect) {
+      els.goalEventSelect.addEventListener('change', () => {
+        const isCustom = els.goalEventSelect.value === '__CUSTOM__';
+        els.goalCustomEventWrap?.classList.toggle('hidden', !isCustom);
+        if (isCustom) {
+          setTimeout(() => els.goalCustomEventInput?.focus(), 30);
+        }
+        updateGoalModalPbReference();
+      });
+    }
+    if (els.goalCustomEventInput) {
+      els.goalCustomEventInput.addEventListener('input', updateGoalModalPbReference);
+    }
+    if (els.goalPoolSelect) {
+      els.goalPoolSelect.addEventListener('change', updateGoalModalPbReference);
+    }
+    if (els.goalTimeInput) {
+      els.goalTimeInput.addEventListener('input', updateGoalTimePreview);
+      els.goalTimeInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          saveCurrentGoal();
+        }
+      });
+    }
+    if (els.saveGoalBtn) {
+      els.saveGoalBtn.addEventListener('click', saveCurrentGoal);
+    }
+    if (els.deleteGoalBtn) {
+      els.deleteGoalBtn.addEventListener('click', () => {
+        if (state.editingGoalContext?.existingGoal) {
+          deleteGoalById(state.editingGoalContext.existingGoal.id);
+        }
+      });
+    }
+    if (els.confirmSimRaceBtn) {
+      els.confirmSimRaceBtn.addEventListener('click', confirmSimRace);
+    }
+    if (els.simRaceTime) {
+      els.simRaceTime.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          confirmSimRace();
+        }
+      });
+    }
 
     els.athleteHistoryPanel.addEventListener('click', (e) => {
       const editBtn = e.target.closest('.edit-comment-btn');
@@ -3672,12 +4654,14 @@
           renderAttendanceView();
         }
         fetchRemoteAttendance(false);
+        fetchRemoteGoals(false);
       }
     });
 
     window.addEventListener('online', () => {
       if (state.activeDataset) {
         fetchRemoteAttendance(true);
+        fetchRemoteGoals(true);
       }
     });
   }

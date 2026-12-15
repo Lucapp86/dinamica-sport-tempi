@@ -7,6 +7,8 @@
  *  1) I commenti tecnici degli allenatori (scheda "Commenti")
  *  2) Il registro presenze allenamenti multi-coach (scheda "Presenze")
  *  3) I target settimanali e coach per gruppo (scheda "ImpostazioniPresenze")
+ *  4) I PIN personali dei coach (scheda "CoachPin")
+ *  5) I tempi obiettivo per atleta e vasca 25m/50m (scheda "Obiettivi")
  *
  * COME AGGIORNARE LO SCRIPT ESISTENTE (60 secondi - stesso URL!):
  * 1. Apri il tuo Foglio Google "Dinamica Sport - Commenti Coach" su Google Drive.
@@ -101,6 +103,154 @@ function setupCoachesSheet() {
     sheet.setFrozenRows(1);
   }
   return sheet;
+}
+
+function setupGoalsSheet() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName('Obiettivi');
+  if (!sheet) {
+    sheet = ss.insertSheet('Obiettivi');
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow([
+      'Id',
+      'AtletaId',
+      'Atleta',
+      'Gara',
+      'Vasca',
+      'TempoObiettivo',
+      'TempoCs',
+      'ValidoDal',
+      'Note',
+      'Allenatore',
+      'DataAggiornamento'
+    ]);
+    sheet.getRange(1, 1, 1, 11).setFontWeight('bold').setBackground('#dcfce7');
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function normalizeGoalKey_(s) {
+  return String(s || '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function buildGoalsPayload_() {
+  var sheet = setupGoalsSheet();
+  var rows = sheet.getDataRange().getValues();
+  var goals = [];
+  for (var i = 1; i < rows.length; i++) {
+    var r = rows[i];
+    var id = String(r[0] || '').trim();
+    var athleteId = String(r[1] || '').trim();
+    var athleteName = String(r[2] || '').trim();
+    var eventName = String(r[3] || '').trim();
+    var pool = String(r[4] || '25m').trim();
+    var targetFormatted = String(r[5] || '').trim();
+    var targetCs = parseInt(r[6], 10);
+    if (!eventName || isNaN(targetCs) || targetCs <= 0) continue;
+    goals.push({
+      id: id || ('g_' + i),
+      athleteId: athleteId,
+      athleteName: athleteName,
+      event: eventName,
+      pool: pool === '50m' ? '50m' : '25m',
+      targetFormatted: targetFormatted,
+      targetCs: targetCs,
+      validFrom: formatSheetIsoDate_(r[7]),
+      note: String(r[8] || '').trim(),
+      author: String(r[9] || 'Coach').trim(),
+      updatedAt: String(r[10] || '').trim()
+    });
+  }
+  return { goals: goals };
+}
+
+function saveGoal_(sheet, goal) {
+  if (!goal) return { success: false, message: 'Dati obiettivo mancanti' };
+  var id = String(goal.id || '').trim();
+  var athleteId = String(goal.athleteId || '').trim();
+  var athleteName = String(goal.athleteName || '').trim();
+  var eventName = String(goal.event || '').trim();
+  var pool = String(goal.pool || '25m').trim() === '50m' ? '50m' : '25m';
+  var targetFormatted = String(goal.targetFormatted || '').trim();
+  var targetCs = parseInt(goal.targetCs, 10);
+  var validFrom = formatSheetIsoDate_(goal.validFrom || new Date());
+  var note = String(goal.note || '').trim();
+  var author = String(goal.author || 'Coach').trim();
+  var updatedAt = String(goal.updatedAt || new Date().toISOString());
+
+  if (!eventName || isNaN(targetCs) || targetCs <= 0) {
+    return { success: false, message: 'Gara o tempo obiettivo non validi' };
+  }
+
+  var rows = sheet.getDataRange().getValues();
+  var foundRow = -1;
+  var normEv = normalizeGoalKey_(eventName);
+  for (var i = 1; i < rows.length; i++) {
+    var rId = String(rows[i][0] || '').trim();
+    var rAid = String(rows[i][1] || '').trim();
+    var rEv = normalizeGoalKey_(rows[i][3]);
+    var rPool = String(rows[i][4] || '25m').trim() === '50m' ? '50m' : '25m';
+    if (id && rId === id) {
+      foundRow = i + 1;
+      break;
+    }
+    if (athleteId && rAid === athleteId && rEv === normEv && rPool === pool) {
+      foundRow = i + 1;
+      if (!id) id = rId;
+      break;
+    }
+  }
+
+  if (!id) {
+    id = 'g_' + Utilities.getUuid().slice(0, 10);
+  }
+
+  var vals = [
+    id,
+    athleteId,
+    athleteName,
+    eventName,
+    pool,
+    "'" + targetFormatted,
+    targetCs,
+    "'" + validFrom,
+    note,
+    author,
+    updatedAt
+  ];
+
+  if (foundRow > 0) {
+    sheet.getRange(foundRow, 1, 1, 11).setValues([vals]);
+  } else {
+    sheet.appendRow(vals);
+  }
+  return { success: true, action: 'saved', id: id, updatedAt: updatedAt };
+}
+
+function deleteGoal_(sheet, goal) {
+  if (!goal) return { success: false, message: 'Dati obiettivo mancanti' };
+  var id = String(goal.id || '').trim();
+  var athleteId = String(goal.athleteId || '').trim();
+  var normEv = normalizeGoalKey_(goal.event);
+  var pool = String(goal.pool || '25m').trim() === '50m' ? '50m' : '25m';
+
+  var rows = sheet.getDataRange().getValues();
+  for (var i = rows.length - 1; i >= 1; i--) {
+    var rId = String(rows[i][0] || '').trim();
+    var rAid = String(rows[i][1] || '').trim();
+    var rEv = normalizeGoalKey_(rows[i][3]);
+    var rPool = String(rows[i][4] || '25m').trim() === '50m' ? '50m' : '25m';
+    if ((id && rId === id) || (athleteId && rAid === athleteId && normEv && rEv === normEv && rPool === pool)) {
+      sheet.deleteRow(i + 1);
+      return { success: true, action: 'deleted', id: rId || id };
+    }
+  }
+  return { success: true, action: 'deleted', id: id };
 }
 
 function buildCoachesPayload_() {
@@ -344,6 +494,10 @@ function doGet(e) {
       return jsonOut_(buildCoachesPayload_());
     }
 
+    if (reqType === 'goals') {
+      return jsonOut_(buildGoalsPayload_());
+    }
+
     var sheet = setupSheet();
     var rows = sheet.getDataRange().getValues();
 
@@ -400,6 +554,16 @@ function doPost(e) {
       payload = JSON.parse(e.postData.contents);
     } else if (e && e.parameter) {
       payload = e.parameter;
+    }
+
+    if (String(payload.type || '').toLowerCase() === 'goals') {
+      var goalsSheet = setupGoalsSheet();
+      var goalAction = String(payload.action || 'save').toLowerCase();
+      var goalObj = payload.goal || payload;
+      if (goalAction === 'delete') {
+        return jsonOut_(deleteGoal_(goalsSheet, goalObj));
+      }
+      return jsonOut_(saveGoal_(goalsSheet, goalObj));
     }
 
     if (String(payload.type || '').toLowerCase() === 'coaches') {

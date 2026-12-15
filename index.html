@@ -9,7 +9,7 @@
   <link rel="icon" type="image/png" href="Logo%20tondo.png">
   <link rel="apple-touch-icon" href="Logo%20tondo.png">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=20261201c">
+  <link rel="stylesheet" href="styles.css?v=20261215a">
 </head>
 
 <body>
@@ -146,6 +146,31 @@
         </div>
 
         <div id="athlete-header-card" class="athlete-hero-card"></div>
+
+        <!-- BOX OBIETTIVI DEDICATO -->
+        <div id="athlete-goals-card" class="card goals-card">
+          <div class="card-header goals-card-header">
+            <div class="goals-header-left">
+              <div class="goals-title-row">
+                <h2>🎯 Obiettivi Tempi</h2>
+                <span id="athlete-goals-counter" class="goals-counter-pill hidden"></span>
+              </div>
+              <span id="athlete-goals-subtitle" class="muted-small">Validi per le gare dal 15/12/2026 (non retroattivi)</span>
+            </div>
+            <div id="athlete-goals-actions" class="goals-header-actions hidden">
+              <button type="button" id="sim-race-btn" class="btn btn-outline btn-sm hidden" title="Simula una gara di oggi solo in memoria per testare il flag verde sul PC">
+                🧪 Simula gara test
+              </button>
+              <button type="button" id="clear-sim-races-btn" class="btn btn-ghost btn-sm hidden" title="Rimuovi tutte le gare simulate di test">
+                ✕ Pulisci test
+              </button>
+              <button type="button" id="add-goal-btn" class="btn btn-primary btn-sm">
+                + Aggiungi obiettivo
+              </button>
+            </div>
+          </div>
+          <div id="athlete-goals-list" class="goals-grid"></div>
+        </div>
 
         <div class="grid-two-col">
           <!-- TABELLA PERSONAL BEST -->
@@ -502,7 +527,106 @@
     </div>
   </div>
 
-  <script src="app.js?v=20261201c"></script>
+  <!-- MODALE INSERIMENTO / MODIFICA OBIETTIVO TEMPO -->
+  <div id="goal-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true"
+    aria-labelledby="goal-modal-title">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-header">
+        <h3 id="goal-modal-title">🎯 Imposta Tempo Obiettivo</h3>
+        <button type="button" class="icon-btn close-modal-btn" data-close="goal-modal"
+          aria-label="Chiudi">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div id="goal-athlete-summary" class="comment-race-summary"></div>
+
+        <div class="goal-form-grid" style="margin-top: 12px;">
+          <div class="field-group">
+            <label for="goal-event-select">Gara</label>
+            <select id="goal-event-select" class="select-full"></select>
+          </div>
+          <div class="field-group">
+            <label for="goal-pool-select">Vasca</label>
+            <select id="goal-pool-select" class="select-full">
+              <option value="25m">Vasca 25m</option>
+              <option value="50m">Vasca 50m</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="goal-custom-event-wrap" class="field-group hidden" style="margin-top: 10px;">
+          <label for="goal-custom-event-input">Nome gara personalizzata</label>
+          <input id="goal-custom-event-input" type="text" placeholder="Es. 50 m Rana, 100 m Misti..." maxlength="50">
+        </div>
+
+        <div id="goal-pb-reference" class="goal-pb-reference hidden"></div>
+
+        <div class="goal-form-grid" style="margin-top: 10px;">
+          <div class="field-group">
+            <label for="goal-time-input">Tempo obiettivo</label>
+            <input id="goal-time-input" type="text" placeholder="Es. 43.5 oppure 1'35.5" maxlength="16" autocomplete="off">
+            <div id="goal-time-preview" class="goal-time-preview muted-small">Accetta formati come 43.5, 43.50, 1'35.5, 1:35.50</div>
+          </div>
+          <div class="field-group">
+            <label for="goal-note-input">Note tecniche (opzionale)</label>
+            <input id="goal-note-input" type="text" placeholder="Es. Tempo limite regionali / passaggio 25m" maxlength="120">
+          </div>
+        </div>
+
+        <div id="goal-valid-from-info" class="muted-small" style="margin-top: 10px;"></div>
+        <div id="goal-modal-status" class="alert hidden" style="margin-top: 10px;"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="delete-goal-btn" class="btn btn-danger hidden">Elimina</button>
+        <button type="button" class="btn btn-ghost" data-close="goal-modal">Annulla</button>
+        <button type="button" id="save-goal-btn" class="btn btn-primary">Salva Obiettivo</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODALE SIMULAZIONE GARA TEST (SOLO PC LOCALE) -->
+  <div id="sim-race-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true"
+    aria-labelledby="sim-race-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="sim-race-modal-title">🧪 Simula Gara di Test (Solo PC)</h3>
+        <button type="button" class="icon-btn close-modal-btn" data-close="sim-race-modal"
+          aria-label="Chiudi">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">Aggiunge una gara temporanea <strong>solo in memoria</strong> su questo PC per verificare il flag verde senza modificare i dati ufficiali.</p>
+        <div class="goal-form-grid">
+          <div class="field-group">
+            <label for="sim-race-event">Gara</label>
+            <select id="sim-race-event" class="select-full"></select>
+          </div>
+          <div class="field-group">
+            <label for="sim-race-pool">Vasca</label>
+            <select id="sim-race-pool" class="select-full">
+              <option value="25m">Vasca 25m</option>
+              <option value="50m">Vasca 50m</option>
+            </select>
+          </div>
+        </div>
+        <div class="goal-form-grid" style="margin-top: 10px;">
+          <div class="field-group">
+            <label for="sim-race-time">Tempo nuotato</label>
+            <input id="sim-race-time" type="text" placeholder="Es. 43.20 oppure 1'35.1" maxlength="16" autocomplete="off">
+          </div>
+          <div class="field-group">
+            <label for="sim-race-date">Data gara</label>
+            <input id="sim-race-date" type="date">
+          </div>
+        </div>
+        <div id="sim-race-status" class="alert hidden" style="margin-top: 10px;"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" data-close="sim-race-modal">Annulla</button>
+        <button type="button" id="confirm-sim-race-btn" class="btn btn-primary">Aggiungi gara test</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js?v=20261215a"></script>
 </body>
 
 </html>
